@@ -1,4 +1,4 @@
-#include "zx/runtime.h"
+#include "ziran_formula.h"
 
 #include <math.h>
 #include <stdbool.h>
@@ -283,4 +283,6 @@ static ZxValue evaluate(ZxRuntime *r, ZxValue self, const ZxValue *args, size_t 
 void zx_formula_register(ZxRuntime *r, void *platform) {
   (void)platform;
   zx_register_native(r, "formula.evaluate", evaluate);
+  zx_formula_reference_register(r);
+  zx_formula_number_register(r);
 }

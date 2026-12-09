@@ -6,9 +6,18 @@
     "integer": {
       "source": "integer.ts",
       "kind": "library"
+    },
+    "number": {
+      "source": "number.ts",
+      "kind": "library"
+    },
+    "reference": {
+      "source": "reference.ts",
+      "kind": "library"
     }
   },
   "hosts": {
-    "native": "native.json"
+    "native": "native.json",
+    "include": ["ziran_formula.h"]
   }
 }
