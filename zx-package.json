@@ -7,5 +7,8 @@
       "source": "integer.ts",
       "kind": "library"
     }
+  },
+  "hosts": {
+    "native": "native.json"
   }
 }
