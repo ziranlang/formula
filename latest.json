@@ -1,12 +1,16 @@
 {
-  "commit": "35b49674ceb9d577d4cbe3ae2cdfdbf7f1a5dba2",
+  "bundle": {
+    "file": "bundle.tar",
+    "sha256": "1e4d483b4a256c1cc09e8a2a6437750443d69acac37d3439aa97a3e46ac4e7e6"
+  },
+  "commit": "78b9b43776d70fe364616b643aaffd74cfbac988",
   "dependencies": {},
   "dirty": false,
   "entries": {
     "integer": {
       "api": {
         "entry": -1,
-        "functions": 11,
+        "functions": 1,
         "modules": [
           {
             "exports": [
@@ -25,15 +29,88 @@
       "interface": "integer.zx.d.ts",
       "interface_sha256": "39c9e7ddba6a480cd8e2c1748d9afded924ab51ea2875dea95186d371e4dac75",
       "kind": "library",
-      "sha256": "d24e63ab1a0972c66e45969110b57bccfe7664c05643cfc6cf8c9a38f9dda0e4",
+      "sha256": "dcfc62e1831f2538264bbfe46e474d4dc67916cbda8f3df8b752537a27bce40d",
       "source": "integer.ts"
+    },
+    "number": {
+      "api": {
+        "entry": -1,
+        "functions": 1,
+        "modules": [
+          {
+            "exports": [
+              {
+                "name": "numberText",
+                "type": "(arg0: number) => string"
+              }
+            ],
+            "id": "number.ts"
+          }
+        ],
+        "services": [],
+        "view": -1
+      },
+      "file": "number.zx",
+      "interface": "number.zx.d.ts",
+      "interface_sha256": "3a9b4f658a437285cd00d4e094f048fa887ee659f269f244c6ab1cb4fe3c5010",
+      "kind": "library",
+      "sha256": "53a49ca06a83c27c5c36e8eb58a9657da0249e5b803baf75670f1692fc6bc3e0",
+      "source": "number.ts"
+    },
+    "reference": {
+      "api": {
+        "entry": -1,
+        "functions": 1,
+        "modules": [
+          {
+            "exports": [
+              {
+                "name": "columnName",
+                "type": "(arg0: number) => string"
+              },
+              {
+                "name": "sheetPrefix",
+                "type": "(arg0: string) => string"
+              },
+              {
+                "name": "relocate",
+                "type": "(arg0: string, arg1: number, arg2: number) => string"
+              },
+              {
+                "name": "findReference",
+                "type": "(arg0: string, arg1: number, arg2: Array<string>) => { \"lastColumn\": number; \"lastRow\": number; \"firstColumn\": number; \"firstRow\": number; \"sheet\": number; \"end\": number; \"start\": number; } | null"
+              }
+            ],
+            "id": "reference.ts"
+          }
+        ],
+        "services": [],
+        "view": -1
+      },
+      "file": "reference.zx",
+      "interface": "reference.zx.d.ts",
+      "interface_sha256": "75a5f7ecf63b4d5f6582b4672f8c6eeff18863069129956f69bc653e273e99a9",
+      "kind": "library",
+      "sha256": "44020debd4a99a41f2fa0d9c72bcead36233099a383baf6598cfda08f7eab212",
+      "source": "reference.ts"
     }
   },
   "format": 1,
+  "hosts": {
+    "files": {
+      "integer.c": "d214513323e5fd8d71fbfca5d26d083c17504ceb60530bf6aa840b82ed17cfae",
+      "native.json": "14bdb383863d8dc565cf37e27749dca89f24c64d35d6cc171dda327692c63559",
+      "number.c": "9b79ae53bd44ae3e8bc8d2117838009c3f614ac7b739cde2c4b67a56ee7858eb",
+      "reference.c": "64c20731d7ea3b1e236d33a29b0b881c1edbf7dde26243df25def1b3689dc73c",
+      "ziran_formula.h": "e2b4e67967ef28188b6c877961d3045526dad99485b8132e2128f3d9c56fa285"
+    },
+    "native": "native.json",
+    "service": null
+  },
   "name": "ziran/formula",
   "toolchain": {
-    "commit": "aef9041f9353835634a36c42168190ecd056345e",
-    "compiler_sha256": "cd222ddd855a3896efdc15aa8d1d76907661c46e3d86afd320bd7aacc804ba44",
+    "commit": "39b6b8b54309910287eb9a9ae21ae36cfbe7ecb0",
+    "compiler_sha256": "8807df313b44eb0c10745836a459ab4c3150498c7eb6cc76f0befff30ca21866",
     "repository": "ziran/tao",
     "ziran_sha256": "840363c61122ea2f83415205eb6d8d645bb4adc4c9b4e738528b6a0136156308"
   }
