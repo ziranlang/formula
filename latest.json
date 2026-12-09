@@ -1,12 +1,12 @@
 {
-  "commit": "24e4541873076e6924dadef550f89fcb1efa8a1f",
+  "commit": "35b49674ceb9d577d4cbe3ae2cdfdbf7f1a5dba2",
   "dependencies": {},
   "dirty": false,
   "entries": {
     "integer": {
       "api": {
         "entry": -1,
-        "functions": 15,
+        "functions": 11,
         "modules": [
           {
             "exports": [
@@ -25,15 +25,15 @@
       "interface": "integer.zx.d.ts",
       "interface_sha256": "39c9e7ddba6a480cd8e2c1748d9afded924ab51ea2875dea95186d371e4dac75",
       "kind": "library",
-      "sha256": "dfb2cd70b5371e453a8999747cf57336905711265bdcb92006e7c8e4e6b381bc",
+      "sha256": "d24e63ab1a0972c66e45969110b57bccfe7664c05643cfc6cf8c9a38f9dda0e4",
       "source": "integer.ts"
     }
   },
   "format": 1,
   "name": "ziran/formula",
   "toolchain": {
-    "commit": "729d38c37d32d2508a46aa01551d04629ce0c31f",
-    "compiler_sha256": "9e5a987985393a644c3b7581817c11b4aa3708e283c6c0fe6d95170ae169230a",
+    "commit": "aef9041f9353835634a36c42168190ecd056345e",
+    "compiler_sha256": "cd222ddd855a3896efdc15aa8d1d76907661c46e3d86afd320bd7aacc804ba44",
     "repository": "ziran/tao",
     "ziran_sha256": "840363c61122ea2f83415205eb6d8d645bb4adc4c9b4e738528b6a0136156308"
   }
