@@ -61,13 +61,6 @@ static size_t column_units(uint16_t *letters, size_t length, long column) {
   return start;
 }
 
-static void append_column_name(Buffer *buffer, long column) {
-  uint16_t letters[16];
-  size_t length = sizeof letters / sizeof letters[0];
-  size_t start = column_units(letters, length, column);
-  append(buffer, letters + start, length - start);
-}
-
 static bool parse_corner(const uint16_t *text, size_t length, size_t *at,
                          FormulaCorner *corner) {
   size_t position = *at;
@@ -150,7 +143,8 @@ static bool parse_sheet_prefix(const uint16_t *text, size_t length, size_t *at,
     return true;
   }
   size_t end = position;
-  while (end < length && name_character(text[end])) {
+  while (end < length && end - position < BARE_SHEET_NAME_LIMIT &&
+         name_character(text[end])) {
     end++;
   }
   if (end > position && code_at(text, length, end) == '!' &&
@@ -232,19 +226,20 @@ static bool append_moved_corner(Buffer *buffer, FormulaCorner corner, long rows,
       row >= FORMULA_MAX_ROWS) {
     return false;
   }
-  if (corner.fixed_column) {
-    append_ascii(buffer, "$");
-  }
-  append_column_name(buffer, column);
-  if (corner.fixed_row) {
-    append_ascii(buffer, "$");
-  }
-  uint16_t digits[8];
-  size_t start = sizeof digits / sizeof digits[0];
+  uint16_t text[16];
+  size_t length = sizeof text / sizeof text[0];
+  size_t start = length;
   for (long value = row + 1; value > 0; value /= 10) {
-    digits[--start] = (uint16_t)('0' + value % 10);
+    text[--start] = (uint16_t)('0' + value % 10);
   }
-  append(buffer, digits + start, sizeof digits / sizeof digits[0] - start);
+  if (corner.fixed_row) {
+    text[--start] = '$';
+  }
+  start = column_units(text, start, column);
+  if (corner.fixed_column) {
+    text[--start] = '$';
+  }
+  append(buffer, text + start, length - start);
   return true;
 }
 
