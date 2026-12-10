@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "ziran/formula",
-  "description": "Generic Tao formula module for portable ZX applications.",
+  "description": "Evaluate spreadsheet formulas and cell references.",
   "entries": {
     "integer": {
       "source": "integer.ts",
