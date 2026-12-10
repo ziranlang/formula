@@ -54,16 +54,12 @@ static void append_ascii(Buffer *buffer, const char *text) {
 }
 
 static void append_column_name(Buffer *buffer, long column) {
-  char letters[16];
-  size_t count = 0;
-  for (long value = column + 1; value > 0 && count < sizeof letters;
-       value = (value - 1) / 26) {
-    letters[count++] = (char)('A' + (value - 1) % 26);
+  uint16_t letters[16];
+  size_t start = sizeof letters / sizeof letters[0];
+  for (long value = column + 1; value > 0 && start > 0; value = (value - 1) / 26) {
+    letters[--start] = (uint16_t)('A' + (value - 1) % 26);
   }
-  while (count > 0) {
-    uint16_t code = (unsigned char)letters[--count];
-    append(buffer, &code, 1);
-  }
+  append(buffer, letters + start, sizeof letters / sizeof letters[0] - start);
 }
 
 static bool parse_corner(const uint16_t *text, size_t length, size_t *at,
@@ -237,9 +233,12 @@ static bool append_moved_corner(Buffer *buffer, FormulaCorner corner, long rows,
   if (corner.fixed_row) {
     append_ascii(buffer, "$");
   }
-  char digits[24];
-  snprintf(digits, sizeof digits, "%ld", row + 1);
-  append_ascii(buffer, digits);
+  uint16_t digits[8];
+  size_t start = sizeof digits / sizeof digits[0];
+  for (long value = row + 1; value > 0; value /= 10) {
+    digits[--start] = (uint16_t)('0' + value % 10);
+  }
+  append(buffer, digits + start, sizeof digits / sizeof digits[0] - start);
   return true;
 }
 
