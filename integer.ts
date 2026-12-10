@@ -1,4 +1,4 @@
-import { native } from "ziran/host";
+import { native } from "ziran";
 
 // Bounded integer expressions without eval or a platform-specific interpreter.
 export const evaluate: (

@@ -1,4 +1,4 @@
-import { native } from "ziran/host";
+import { native } from "ziran";
 
 // Cell and range references inside spreadsheet formula text. Offsets are
 // UTF-16 positions; rows and columns are zero based.
