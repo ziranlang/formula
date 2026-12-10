@@ -53,13 +53,19 @@ static void append_ascii(Buffer *buffer, const char *text) {
   }
 }
 
-static void append_column_name(Buffer *buffer, long column) {
-  uint16_t letters[16];
-  size_t start = sizeof letters / sizeof letters[0];
+static size_t column_units(uint16_t *letters, size_t length, long column) {
+  size_t start = length;
   for (long value = column + 1; value > 0 && start > 0; value = (value - 1) / 26) {
     letters[--start] = (uint16_t)('A' + (value - 1) % 26);
   }
-  append(buffer, letters + start, sizeof letters / sizeof letters[0] - start);
+  return start;
+}
+
+static void append_column_name(Buffer *buffer, long column) {
+  uint16_t letters[16];
+  size_t length = sizeof letters / sizeof letters[0];
+  size_t start = column_units(letters, length, column);
+  append(buffer, letters + start, length - start);
 }
 
 static bool parse_corner(const uint16_t *text, size_t length, size_t *at,
@@ -369,11 +375,10 @@ static ZxValue column_name(ZxRuntime *r, ZxValue self, const ZxValue *args,
   if (column < 0 || column >= FORMULA_MAX_COLUMNS) {
     return zx_utf8(r, "");
   }
-  Buffer out = {0};
-  append_column_name(&out, (long)column);
-  ZxValue result = zx_string(r, out.text, out.length);
-  free(out.text);
-  return result;
+  uint16_t letters[16];
+  size_t length = sizeof letters / sizeof letters[0];
+  size_t start = column_units(letters, length, (long)column);
+  return zx_string(r, letters + start, length - start);
 }
 
 void zx_formula_reference_register(ZxRuntime *r) {
