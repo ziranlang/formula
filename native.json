@@ -1,4 +1,0 @@
-{
-  "register": "zx_formula_register",
-  "sources": ["integer.c", "reference.c", "number.c"]
-}

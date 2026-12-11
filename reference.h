@@ -1,7 +1,5 @@
-#ifndef ZIRAN_FORMULA_H
-#define ZIRAN_FORMULA_H
-
-#include "zx/runtime.h"
+#ifndef ZIRAN_FORMULA_REFERENCE_H
+#define ZIRAN_FORMULA_REFERENCE_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -23,15 +21,5 @@ typedef struct {
   bool has_sheet, quoted_sheet, range;
   FormulaCorner first, second;
 } FormulaReference;
-
-bool formula_find_reference(const uint16_t *text, size_t length, size_t from,
-                            FormulaReference *reference);
-
-bool formula_sheet_matches(const uint16_t *text, const FormulaReference *reference,
-                           const uint16_t *name, size_t name_length);
-
-void zx_formula_reference_register(ZxRuntime *runtime);
-
-void zx_formula_number_register(ZxRuntime *runtime);
 
 #endif

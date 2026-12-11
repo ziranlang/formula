@@ -1,7 +1,8 @@
-#include "ziran_formula.h"
+#include "value.h"
 
 #include <math.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <string.h>
 
 enum { INPUT_LIMIT = 256 };
@@ -41,9 +42,7 @@ static const unsigned precedence[] = {
     [NEGATE] = 7};
 
 typedef struct {
-  ZxRuntime *runtime;
-  ZxValue values;
-  const uint16_t *text;
+  zx_value values, text;
   size_t length, at;
   bool ok;
   double limit;
@@ -62,7 +61,8 @@ static bool digit(uint16_t code) {
 }
 
 static uint16_t at(const Parser *parser, size_t index) {
-  return index < parser->length ? parser->text[index] : 0;
+  return index < parser->length ? (uint16_t)zxv_char_code(parser->text, (double)index)
+                                : 0;
 }
 
 static void skip(Parser *parser) {
@@ -83,7 +83,7 @@ static bool take(Parser *parser, const char *token) {
     return false;
   }
   for (size_t i = 0; i < length; i++) {
-    if (parser->text[parser->at + i] != (unsigned char)token[i]) {
+    if (at(parser, parser->at + i) != (unsigned char)token[i]) {
       return false;
     }
   }
@@ -92,13 +92,16 @@ static bool take(Parser *parser, const char *token) {
 }
 
 static double clamp(double limit, double value) {
-  if (isnan(limit) || isnan(value)) {
-    return NAN;
+  if (limit != limit || value != value) {
+    return 0.0 / 0.0;
   }
   if (limit == 0) {
-    return signbit(limit) ? 0 : copysign(0, value);
+    return 1.0 / limit < 0 || !(value < 0 || 1.0 / value < 0) ? 0.0 : -0.0;
   }
-  return fmax(-limit, fmin(limit, value));
+  if (limit < 0 || value < -limit) {
+    return -limit;
+  }
+  return value > limit ? limit : value;
 }
 
 static double primary(Parser *parser) {
@@ -122,10 +125,10 @@ static double primary(Parser *parser) {
     do {
       code = at(parser, ++parser->at);
     } while (letter(code) || digit(code));
-    ZxValue name = zx_string(parser->runtime, parser->text + start, parser->at - start);
-    ZxValue value = zx_get(parser->runtime, parser->values, name);
-    if (value.type == ZX_NUMBER) {
-      return value.number;
+    zx_value name = text_slice(parser->text, start, parser->at);
+    zx_value value = zxv_get(parser->values, name);
+    if (zxv_is_number(value)) {
+      return zxv_as_number(value);
     }
   }
   parser->ok = false;
@@ -260,29 +263,23 @@ static void parse(Parser *parser) {
   }
 }
 
-static ZxValue evaluate(ZxRuntime *r, ZxValue self, const ZxValue *args, size_t count) {
-  (void)self;
-  if (count < 3 || args[0].type != ZX_STRING) {
-    zx_error("formula.evaluate requires text, values and a limit");
+zx_value zx_formula_evaluate(zx_value text, zx_value values, zx_value maximum) {
+  if (!zxv_is_string(text)) {
+    zxv_throw(zxv_string("formula.evaluate requires text, values and a limit"));
   }
-  size_t length = args[0].heap->length;
-  Parser parser = {.runtime = r,
-                   .values = args[1],
-                   .text = args[0].heap->text,
-                   .length = length,
-                   .ok = length > 0 && length < INPUT_LIMIT,
-                   .limit = zx_check_number(args, count, 2, "formula.evaluate")};
+  size_t length = (size_t)zxv_length(text);
+  Parser parser = {
+      .values = values,
+      .text = text,
+      .length = length,
+      .ok = length > 0 && length < INPUT_LIMIT,
+      .limit = checked_number(
+          maximum, "bad argument #3 to 'formula.evaluate' (number expected, got ")};
   parse(&parser);
-  ZxValue keys[] = {zx_utf8(r, "ok"), zx_utf8(r, "value")};
-  ZxValue items[] = {
-      zx_boolean(parser.ok && parser.at == length && parser.operand_count == 1),
-      zx_number(parser.operand_count ? parser.operands[0] : 0)};
-  return zx_object(r, keys, items, 2);
-}
-
-void zx_formula_register(ZxRuntime *r, void *platform) {
-  (void)platform;
-  zx_register_native(r, "formula.evaluate", evaluate);
-  zx_formula_reference_register(r);
-  zx_formula_number_register(r);
+  zx_value result = zxv_object();
+  zxv_set(result, zxv_string("ok"),
+          zxv_boolean(parser.ok && parser.at == length && parser.operand_count == 1));
+  zxv_set(result, zxv_string("value"),
+          zxv_number(parser.operand_count ? parser.operands[0] : 0));
+  return result;
 }

@@ -15,9 +15,5 @@
       "source": "reference.ts",
       "kind": "library"
     }
-  },
-  "hosts": {
-    "native": "native.json",
-    "include": ["ziran_formula.h"]
   }
 }
