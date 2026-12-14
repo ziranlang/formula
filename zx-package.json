@@ -1,6 +1,7 @@
 {
   "format": 1,
   "name": "ziran/formula",
+  "license": "BSD-3-Clause",
   "description": "Evaluate spreadsheet formulas and cell references.",
   "entries": {
     "integer": {
@@ -15,5 +16,6 @@
       "source": "reference.ts",
       "kind": "library"
     }
-  }
+  },
+  "assets": ["LICENSE"]
 }
