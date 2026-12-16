@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Decode UTF-8 input before reading reference offsets or quoting sheet names.
+
 - Add `shiftReferences` for row and column edits and `rewriteSheet` for renamed
   or removed sheets. Share C99 interval and decimal-pattern operations with
   document providers. Keep the existing TypeScript reference imports.

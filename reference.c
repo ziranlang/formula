@@ -227,6 +227,7 @@ static zx_value zx_formula_find_reference(zx_value text, zx_value offset,
     zxv_throw(zxv_string(
         "formula.findReference requires text, a start offset and sheet names"));
   }
+  text = zxv_to_string(text);
   size_t length = (size_t)zxv_length(text);
   double from = checked_number(
       offset, "bad argument #2 to 'formula.findReference' (number expected, got ");
@@ -241,7 +242,8 @@ static zx_value zx_formula_find_reference(zx_value text, zx_value offset,
     double count = zxv_length(names);
     for (double index = 0; index < count; index++) {
       zx_value name = zxv_get(names, zxv_number(index));
-      if (zxv_is_string(name) && sheet_matches(text, length, &reference, name)) {
+      if (zxv_is_string(name) &&
+          sheet_matches(text, length, &reference, zxv_to_string(name))) {
         sheet = index;
         break;
       }
@@ -289,6 +291,7 @@ static zx_value zx_formula_relocate(zx_value text, zx_value row_shift,
   if (!zxv_is_string(text)) {
     zxv_throw(zxv_string("formula.relocate requires text, rows and columns"));
   }
+  text = zxv_to_string(text);
   size_t length = (size_t)zxv_length(text);
   double rows = truncate(checked_number(
       row_shift, "bad argument #2 to 'formula.relocate' (number expected, got "));
@@ -341,6 +344,7 @@ static zx_value zx_formula_sheet_prefix(zx_value name) {
   if (!zxv_is_string(name)) {
     zxv_throw(zxv_string("formula.sheetPrefix requires a sheet name"));
   }
+  name = zxv_to_string(name);
   size_t length = (size_t)zxv_length(name);
   if (!sheet_name_needs_quotes(name, length)) {
     return zxv_concat(name, zxv_char('!'));
@@ -376,6 +380,8 @@ static zx_value zx_formula_column_name(zx_value value) {
    source order, including their $ markers, rather than the selection bounds. */
 static zx_value edit_references(zx_value text, zx_value target, zx_value replacement,
                                 bool local, bool rows, int start, int count) {
+  text = zxv_to_string(text);
+  target = zxv_to_string(target);
   size_t length = (size_t)zxv_length(text);
   if (code_at(text, length, 0) != '=') {
     return text;
@@ -461,7 +467,7 @@ static zx_value shift_references(zx_value text, zx_value target, zx_value edit) 
     zxv_throw(zxv_string("formula.shiftReferences requires an in-bounds integer edit"));
   }
   if (!count) {
-    return text;
+    return zxv_to_string(text);
   }
   return edit_references(text, target, zxv_undefined(), zxv_truth(local),
                          zxv_truth(rows), (int)start, (int)count);
