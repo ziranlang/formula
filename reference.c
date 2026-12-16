@@ -1,5 +1,6 @@
 #include "value.h"
 #include "reference.h"
+#include "axis.h"
 
 #include <math.h>
 #include <string.h>
@@ -220,7 +221,8 @@ static zx_value moved_corner(const FormulaCorner *corner, double rows, double co
   return units_to_text(text + start, length - start);
 }
 
-zx_value zx_formula_find_reference(zx_value text, zx_value offset, zx_value names) {
+static zx_value zx_formula_find_reference(zx_value text, zx_value offset,
+                                          zx_value names) {
   if (!zxv_is_string(text) || !zxv_is_array(names)) {
     zxv_throw(zxv_string(
         "formula.findReference requires text, a start offset and sheet names"));
@@ -282,7 +284,8 @@ static double truncate(double value) {
   return value < 0 ? ceil(value) : floor(value);
 }
 
-zx_value zx_formula_relocate(zx_value text, zx_value row_shift, zx_value column_shift) {
+static zx_value zx_formula_relocate(zx_value text, zx_value row_shift,
+                                    zx_value column_shift) {
   if (!zxv_is_string(text)) {
     zxv_throw(zxv_string("formula.relocate requires text, rows and columns"));
   }
@@ -334,7 +337,7 @@ static bool sheet_name_needs_quotes(zx_value name, size_t length) {
   return false;
 }
 
-zx_value zx_formula_sheet_prefix(zx_value name) {
+static zx_value zx_formula_sheet_prefix(zx_value name) {
   if (!zxv_is_string(name)) {
     zxv_throw(zxv_string("formula.sheetPrefix requires a sheet name"));
   }
@@ -357,7 +360,7 @@ zx_value zx_formula_sheet_prefix(zx_value name) {
   return join_parts(parts, 0, zxv_length(parts));
 }
 
-zx_value zx_formula_column_name(zx_value value) {
+static zx_value zx_formula_column_name(zx_value value) {
   double column = checked_number(
       value, "bad argument #1 to 'formula.columnName' (number expected, got ");
   if (!(column >= 0 && column < FORMULA_MAX_COLUMNS)) {
@@ -367,4 +370,116 @@ zx_value zx_formula_column_name(zx_value value) {
   size_t length = sizeof letters / sizeof letters[0];
   size_t start = column_units(letters, length, (long)column);
   return units_to_text(letters + start, length - start);
+}
+
+/* Structural edits move absolute coordinates too. Use the parsed corners in
+   source order, including their $ markers, rather than the selection bounds. */
+static zx_value edit_references(zx_value text, zx_value target, zx_value replacement,
+                                bool local, bool rows, int start, int count) {
+  size_t length = (size_t)zxv_length(text);
+  if (code_at(text, length, 0) != '=') {
+    return text;
+  }
+  zx_value parts = zxv_array();
+  size_t from = 0, scan = 1;
+  FormulaReference ref;
+  while (find_reference(text, length, scan, &ref)) {
+    scan = ref.end;
+    if (ref.has_sheet ? !sheet_matches(text, length, &ref, target) : !local) {
+      continue;
+    }
+    if (!count) {
+      push(parts, text_slice(text, from, ref.start));
+      bool removed = zxv_equal(replacement, zxv_null());
+      push(parts, removed ? zxv_string("#REF!") : replacement);
+      from = removed ? ref.end : ref.corner_start;
+      continue;
+    }
+    int a = rows ? ref.first.row : ref.first.column;
+    int b = rows ? ref.second.row : ref.second.column;
+    if (a < start && b < start) {
+      continue;
+    }
+    if (!formula_shift_interval(&a, &b, start, count) ||
+        a >= (rows ? FORMULA_MAX_ROWS : FORMULA_MAX_COLUMNS) ||
+        b >= (rows ? FORMULA_MAX_ROWS : FORMULA_MAX_COLUMNS)) {
+      push(parts, text_slice(text, from, ref.start));
+      push(parts, zxv_string("#REF!"));
+    } else {
+      if (rows) {
+        ref.first.row = a;
+        ref.second.row = b;
+      } else {
+        ref.first.column = a;
+        ref.second.column = b;
+      }
+      push(parts, text_slice(text, from, ref.corner_start));
+      push(parts, moved_corner(&ref.first, 0, 0));
+      if (ref.range) {
+        push(parts, zxv_char(':'));
+        push(parts, moved_corner(&ref.second, 0, 0));
+      }
+    }
+    from = ref.end;
+  }
+  if (!from) {
+    return text;
+  }
+  push(parts, text_slice(text, from, length));
+  return join_parts(parts, 0, zxv_length(parts));
+}
+
+static zx_value rewrite_sheet(zx_value text, zx_value target, zx_value name) {
+  if (!zxv_is_string(text) || !zxv_is_string(target)) {
+    zxv_throw(zxv_string("formula.rewriteSheet requires text and a sheet name"));
+  }
+  zx_value prefix =
+      zxv_equal(name, zxv_null()) ? zxv_null() : zx_formula_sheet_prefix(name);
+  return edit_references(text, target, prefix, false, false, 0, 0);
+}
+
+static zx_value shift_references(zx_value text, zx_value target, zx_value edit) {
+  if (!zxv_is_string(text) || !zxv_is_string(target) || !zxv_truth(edit)) {
+    zxv_throw(
+        zxv_string("formula.shiftReferences requires text, a sheet name and an edit"));
+  }
+  zx_value local = zxv_get(edit, zxv_string("local"));
+  zx_value rows = zxv_get(edit, zxv_string("rows"));
+  zx_value first = zxv_get(edit, zxv_string("start"));
+  zx_value delta = zxv_get(edit, zxv_string("count"));
+  if (!zxv_equal(zxv_typeof(local), zxv_string("boolean")) ||
+      !zxv_equal(zxv_typeof(rows), zxv_string("boolean")) || !zxv_is_number(first) ||
+      !zxv_is_number(delta)) {
+    zxv_throw(
+        zxv_string("formula.shiftReferences requires local, rows, start and count"));
+  }
+  double start = zxv_as_number(first), count = zxv_as_number(delta);
+  int limit = zxv_truth(rows) ? FORMULA_MAX_ROWS : FORMULA_MAX_COLUMNS;
+  if (!(start >= 0 && start < limit && count >= start - limit &&
+        count <= limit - start) ||
+      floor(start) != start || floor(count) != count) {
+    zxv_throw(zxv_string("formula.shiftReferences requires an in-bounds integer edit"));
+  }
+  if (!count) {
+    return text;
+  }
+  return edit_references(text, target, zxv_undefined(), zxv_truth(local),
+                         zxv_truth(rows), (int)start, (int)count);
+}
+
+static void zx_module_init(void) {
+  zxv_types("./reference.types.d.ts");
+  zxv_export(
+      "findReference", zxv_callback(zx_formula_find_reference),
+      "(text: string, from: number, sheetNames: string[]) => CellReference | null");
+  zxv_export("relocate", zxv_callback(zx_formula_relocate),
+             "(text: string, rows: number, columns: number) => string");
+  zxv_export("sheetPrefix", zxv_callback(zx_formula_sheet_prefix),
+             "(name: string) => string");
+  zxv_export("columnName", zxv_callback(zx_formula_column_name),
+             "(column: number) => string");
+  zxv_export("rewriteSheet", zxv_callback(rewrite_sheet),
+             "(text: string, target: string, name: string | null) => string");
+  zxv_export("shiftReferences", zxv_callback(shift_references),
+             "(text: string, target: string, edit: AxisEdit) => string");
 }

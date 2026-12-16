@@ -13,9 +13,10 @@
       "kind": "library"
     },
     "reference": {
-      "source": "reference.ts",
+      "source": "reference.c",
       "kind": "library"
     }
   },
+  "hosts": {"include": ["axis.h", "decimal.h", "reference.h"]},
   "assets": ["LICENSE"]
 }

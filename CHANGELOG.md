@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `shiftReferences` for row and column edits and `rewriteSheet` for renamed
+  or removed sheets. Share C99 interval and decimal-pattern operations with
+  document providers. Keep the existing TypeScript reference imports.
+
 - Declare BSD-3-Clause in the package manifest and include the license in the package.
 
 - Compile formula evaluation, cell references, and numeric formatting directly into portable ZX.
