@@ -1,5 +1,6 @@
 {
   "format": 1,
+  "imageFormat": "ZX01",
   "name": "ziran/formula",
   "license": "BSD-3-Clause",
   "description": "Evaluate spreadsheet formulas and cell references.",
