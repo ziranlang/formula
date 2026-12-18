@@ -6,4 +6,3 @@ export {
   shiftReferences,
   rewriteSheet
 } from "./reference.c";
-export type { CellReference, AxisEdit } from "./reference.c";

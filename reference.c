@@ -474,18 +474,11 @@ static zx_value shift_references(zx_value text, zx_value target, zx_value edit) 
 }
 
 static void zx_module_init(void) {
-  zxv_types("./reference.types.d.ts");
   zxv_export(
-      "findReference", zxv_callback(zx_formula_find_reference),
-      "(text: string, from: number, sheetNames: string[]) => CellReference | null");
-  zxv_export("relocate", zxv_callback(zx_formula_relocate),
-             "(text: string, rows: number, columns: number) => string");
-  zxv_export("sheetPrefix", zxv_callback(zx_formula_sheet_prefix),
-             "(name: string) => string");
-  zxv_export("columnName", zxv_callback(zx_formula_column_name),
-             "(column: number) => string");
-  zxv_export("rewriteSheet", zxv_callback(rewrite_sheet),
-             "(text: string, target: string, name: string | null) => string");
-  zxv_export("shiftReferences", zxv_callback(shift_references),
-             "(text: string, target: string, edit: AxisEdit) => string");
+      "findReference", zxv_callback(zx_formula_find_reference));
+  zxv_export("relocate", zxv_callback(zx_formula_relocate));
+  zxv_export("sheetPrefix", zxv_callback(zx_formula_sheet_prefix));
+  zxv_export("columnName", zxv_callback(zx_formula_column_name));
+  zxv_export("rewriteSheet", zxv_callback(rewrite_sheet));
+  zxv_export("shiftReferences", zxv_callback(shift_references));
 }
