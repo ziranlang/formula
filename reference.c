@@ -474,6 +474,22 @@ static zx_value shift_references(zx_value text, zx_value target, zx_value edit) 
 }
 
 static void zx_module_init(void) {
+  zxv_type_source(
+      "export interface CellReference { start: number; end: number; sheet: "
+      "number; firstRow: number; firstColumn: number; lastRow: number; "
+      "lastColumn: number; }\n"
+      "export interface AxisEdit { local: boolean; rows: boolean; start: "
+      "number; count: number; }\n"
+      "export declare const findReference: (text: string, from: number, "
+      "sheetNames: string[]) => CellReference | null;\n"
+      "export declare const relocate: (text: string, rows: number, columns: "
+      "number) => string;\n"
+      "export declare const sheetPrefix: (name: string) => string;\n"
+      "export declare const columnName: (column: number) => string;\n"
+      "export declare const rewriteSheet: (text: string, target: string, name: "
+      "string | null) => string;\n"
+      "export declare const shiftReferences: (text: string, target: string, "
+      "edit: AxisEdit) => string;\n");
   zxv_export(
       "findReference", zxv_callback(zx_formula_find_reference));
   zxv_export("relocate", zxv_callback(zx_formula_relocate));

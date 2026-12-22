@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Restore the TypeScript types of `formula/reference`.
 - Decode UTF-8 input before reading reference offsets or quoting sheet names.
 
 - Add `shiftReferences` for row and column edits and `rewriteSheet` for renamed
