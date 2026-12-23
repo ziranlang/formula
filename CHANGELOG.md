@@ -7,7 +7,7 @@
 - Keep the text of formulas from files that cannot be read, with the value `#UNSUPPORTED!`.
 - Show `#UNSUPPORTED!` in every formula that depends on a function that is not ready, also inside `IFERROR`.
 - Go only to filled cells in `COUNTIF`, `SUMIF` and the like when empty cells can't meet the condition.
-- Limit joined text to 1,048,576 bytes, refuse numbers that are too large for `ADDRESS`, `MATCH` and `SUBTOTAL`, and round `HYPOT` once.
+- Hold at most 512 MiB in one calculation. Limit joined text to 1,048,576 bytes, refuse numbers that are too large for `ADDRESS`, `MATCH` and `SUBTOTAL`, and round `HYPOT` once.
 - Restore the TypeScript types of `formula/reference`.
 - Decode UTF-8 input before reading reference offsets or quoting sheet names.
 

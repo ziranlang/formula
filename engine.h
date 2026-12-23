@@ -17,6 +17,8 @@
 #define FORMULA_TEXT_LIMIT 65536
 /* The longest text a formula can give, in bytes. */
 #define FORMULA_RESULT_LIMIT 1048576
+/* Bytes that one calculation may hold at a time. */
+#define FORMULA_MEMORY 536870912
 #define FORMULA_DEPTH_LIMIT 200
 /* Most values one calculated array may hold. */
 #define FORMULA_MATRIX_LIMIT 16777216

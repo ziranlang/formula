@@ -26,7 +26,9 @@ void *formula_allocate(FormulaArena *arena, size_t size) {
   FormulaBlock *block = arena->top;
   if (!block || block->size - block->used < size) {
     size_t room = size > BLOCK_BYTES ? size : BLOCK_BYTES;
-    FormulaBlock *next = malloc(BLOCK_HEADER + room);
+    FormulaBlock *next = room > FORMULA_MEMORY || arena->total > FORMULA_MEMORY - room
+                             ? NULL
+                             : malloc(BLOCK_HEADER + room);
     if (!next) {
       return NULL;
     }
