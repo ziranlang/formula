@@ -173,6 +173,10 @@ typedef struct {
  * frees the result with formula_tree_free. */
 FormulaTree *formula_parse(const char *text, size_t length);
 void formula_tree_free(FormulaTree *tree);
+/* Whether every name in the formula is a function or one that FIND knows. */
+bool formula_names_known(const FormulaTree *tree,
+                         bool (*find)(void *state, const char *name, size_t length),
+                         void *state);
 
 /* -------------------------------------------------------------- calculation */
 

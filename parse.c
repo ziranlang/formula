@@ -783,6 +783,21 @@ FormulaTree *formula_parse(const char *text, size_t length) {
   return tree;
 }
 
+bool formula_names_known(const FormulaTree *tree,
+                         bool (*find)(void *state, const char *name, size_t length),
+                         void *state) {
+  for (int32_t at = 0; at < tree->node_count; at++) {
+    const FormulaNode *node = &tree->nodes[at];
+    if (node->kind == NODE_CALL ? !node->function
+                                : node->kind == NODE_NAME &&
+                                      !find(state, tree->strings + node->as.text.start,
+                                            node->as.text.length)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 void formula_tree_free(FormulaTree *tree) {
   free(tree);
 }

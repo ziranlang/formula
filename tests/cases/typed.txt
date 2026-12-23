@@ -1,0 +1,77 @@
+typed 12	12	
+typed  5 	5	
+typed +5	5	
+typed - 5	-5	
+typed 1,234.5	1234.5	
+typed 1,23	"1,23"	
+typed .5	0.5	
+typed 5.	5	
+typed 1e5	100000	
+typed 1E-7	1E-7	
+typed 12e	"12e"	
+typed 0x10	"0x10"	
+typed 007	7	
+typed 1_000	"1_000"	
+typed Infinity	"Infinity"	
+typed NaN	"NaN"	
+typed 1e999	"1e999"	
+typed 5%	0.05	0%
+typed 5 %	0.05	0%
+typed 50.5%	0.505	0.00%
+typed -1%	-0.01	0%
+typed (5)	-5	
+typed (-5)	"(-5)"	
+typed $5	5	$#,##0
+typed -$5.50	-5.5	$#,##0.00
+typed 5 €	5	#,##0 "€"
+typed €5	5	"€"#,##0
+typed ($5)	-5	$#,##0
+typed 1 1/2	1.5	# ?/?
+typed 0 3/4	0.75	# ?/?
+typed -2 5/16	-2.3125	# ??/??
+typed 1 1/0	"1 1/0"	
+typed 2024-01-31	45322	yyyy-mm-dd
+typed 2024/1/31	45322	yyyy/mm/dd
+typed 1/31/2024	45322	m/d/yyyy
+typed 1/31/24	45322	m/d/yyyy
+typed 31-Jan-2024	45322	d-mmm-yyyy
+typed 31 January 2024	45322	d-mmm-yyyy
+typed Jan 31, 2024	45322	mmm d, yyyy
+typed january 31 2024	45322	mmm d, yyyy
+typed Jan 2024	45292	mmm yyyy
+typed 1/2024	45292	m/yyyy
+typed 2024-01	45292	yyyy-mm
+typed Mar 5	46086	mmm d, yyyy
+typed 3/4	46085	m/d/yyyy
+typed 5-Mar	46086	d-mmm-yyyy
+typed 2023-02-29	"2023-02-29"	
+typed 13/1/2024	"13/1/2024"	
+typed Mayor 5	"Mayor 5"	
+typed 1/2/30	10960	m/d/yyyy
+typed 1/2/29	47120	m/d/yyyy
+typed 29-2-2024	"29-2-2024"	
+typed 2024-13	"2024-13"	
+typed 1234-567	"1234-567"	
+typed 12-34	"12-34"	
+typed 12:30	12.5/24	h:mm
+typed 12:30:15	45015/86400	h:mm:ss
+typed 12:30:15.25	45015.25/86400	h:mm:ss.00
+typed 1:30 PM	13.5/24	h:mm AM/PM
+typed 12:00 am	0	h:mm AM/PM
+typed 25:00	25/24	[h]:mm
+typed 10:30.5	630.5/86400	mm:ss.0
+typed 10:60	"10:60"	
+typed 13:00 PM	"13:00 PM"	
+typed 2024-01-31 12:30	45322+12.5/24	yyyy-mm-dd hh:mm
+typed 2024-01-31T12:30:15	45322+45015/86400	yyyy-mm-dd hh:mm:ss
+typed 1/31/2024 1:30 PM	45322+13.5/24	m/d/yyyy h:mm AM/PM
+typed true	TRUE	
+typed False	FALSE	
+typed #N/A	#N/A	
+typed #name?	#NAME?	
+typed #NOPE	"#NOPE"	
+typed '5	"5"	
+typed ''a	"'a"	
+typed 3 apples	"3 apples"	
+typed +49 123	"+49 123"	
+typed  a 	" a "	

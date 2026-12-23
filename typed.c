@@ -55,6 +55,9 @@ static bool plain_number(Span span, double *value, int *decimals) {
   *decimals = 0;
   if (at < span.length && (span.text[at] == '-' || span.text[at] == '+')) {
     negative = span.text[at++] == '-';
+    while (at < span.length && is_space(span.text[at])) {
+      at++;
+    }
   }
   for (; at < span.length; at++) {
     char letter = span.text[at];
@@ -177,11 +180,29 @@ static bool skip_marks(Span span, size_t *at, const char *marks) {
   return *at > start;
 }
 
-/* Dates as 2024-01-31, 1/31/2024, 31-Jan-2024, Jan 31, 2024 and Jan 2024.
- * Without a year they fall in the current one. */
-static bool read_date(Span span, const FormulaCalendar *calendar, double *serial) {
+/* The rest of a date: nothing, or marks and a year of two or four digits. */
+static bool read_year(Span span, size_t *at, const char *marks,
+                      const FormulaCalendar *calendar, int *year) {
+  int digits = 0;
+  *year = calendar->year;
+  if (*at == span.length) {
+    return true;
+  }
+  if (!skip_marks(span, at, marks)) {
+    return false;
+  }
+  int written = read_digits(span, at, 4, &digits);
+  *year = full_year(written, digits, calendar);
+  return (digits == 2 || digits == 4) && *at == span.length;
+}
+
+/* Dates as 2024-01-31, 1/31/2024, 31-Jan-2024, Jan 31, 2024 and, for the first day of a
+ * month, 2024-01, 1/2024 and Jan 2024. Without a year they fall in the current one.
+ * FORMAT gets the way it was written. */
+static bool read_date(Span span, const FormulaCalendar *calendar, double *serial,
+                      const char **format) {
   size_t at = 0;
-  int count;
+  int count, year;
   if (!span.length) {
     return false;
   }
@@ -192,26 +213,15 @@ static bool read_date(Span span, const FormulaCalendar *calendar, double *serial
     }
     int number = read_digits(span, &at, 4, &count);
     if (count == 4) {
+      *format = "mmm yyyy";
       return at == span.length && date_serial(number, month, 1, calendar, serial);
     }
-    if (count < 1 || count > 2) {
-      return false;
-    }
-    int digits = 0, year = 0;
-    if (at < span.length) {
-      if (!skip_marks(span, &at, "-, ")) {
-        return false;
-      }
-      year = read_digits(span, &at, 4, &digits);
-      if (digits != 2 && digits != 4) {
-        return false;
-      }
-    }
-    return at == span.length && date_serial(full_year(year, digits, calendar), month,
-                                            number, calendar, serial);
+    *format = "mmm d, yyyy";
+    return (count == 1 || count == 2) && read_year(span, &at, "-, ", calendar, &year) &&
+           date_serial(year, month, number, calendar, serial);
   }
   int first = read_digits(span, &at, 4, &count);
-  if (count == 0 || at == span.length) {
+  if (count == 0 || count == 3 || at == span.length) {
     return false;
   }
   char mark = span.text[at];
@@ -221,57 +231,43 @@ static bool read_date(Span span, const FormulaCalendar *calendar, double *serial
     }
     at++;
     int month = read_digits(span, &at, 2, &count);
-    if (!count || at == span.length || span.text[at++] != mark) {
-      return false;
-    }
-    int day = read_digits(span, &at, 2, &count);
-    return count && at == span.length &&
-           date_serial(first, month, day, calendar, serial);
-  }
-  if (count > 2) {
-    return false;
-  }
-  if (mark == '/') {
-    at++;
-    int day = read_digits(span, &at, 2, &count);
-    int digits = 0, year = 0;
     if (!count) {
       return false;
     }
-    if (at < span.length) {
-      if (span.text[at++] != '/') {
-        return false;
-      }
-      year = read_digits(span, &at, 4, &digits);
-      if (digits != 2 && digits != 4) {
-        return false;
-      }
+    if (at == span.length) {
+      *format = mark == '-' ? "yyyy-mm" : "yyyy/mm";
+      return date_serial(first, month, 1, calendar, serial);
     }
-    return at == span.length &&
-           date_serial(full_year(year, digits, calendar), first, day, calendar, serial);
+    if (span.text[at++] != mark) {
+      return false;
+    }
+    int day = read_digits(span, &at, 2, &count);
+    *format = mark == '-' ? "yyyy-mm-dd" : "yyyy/mm/dd";
+    return count && at == span.length &&
+           date_serial(first, month, day, calendar, serial);
+  }
+  if (mark == '/') {
+    at++;
+    int day = read_digits(span, &at, 4, &count);
+    if (count == 4 && at == span.length) {
+      *format = "m/yyyy";
+      return date_serial(day, first, 1, calendar, serial);
+    }
+    *format = "m/d/yyyy";
+    return (count == 1 || count == 2) && read_year(span, &at, "/", calendar, &year) &&
+           date_serial(year, first, day, calendar, serial);
   }
   if (!skip_marks(span, &at, "- ")) {
     return false;
   }
   int month = read_month(span, &at);
-  int digits = 0, year = 0;
-  if (!month) {
-    return false;
-  }
-  if (at < span.length) {
-    if (!skip_marks(span, &at, "-, ")) {
-      return false;
-    }
-    year = read_digits(span, &at, 4, &digits);
-    if (digits != 2 && digits != 4) {
-      return false;
-    }
-  }
-  return at == span.length &&
-         date_serial(full_year(year, digits, calendar), month, first, calendar, serial);
+  *format = "d-mmm-yyyy";
+  return month && read_year(span, &at, "-, ", calendar, &year) &&
+         date_serial(year, month, first, calendar, serial);
 }
 
-/* A time as 12:30, 12:30:15.5, 1:30 PM or a duration such as 25:00. */
+/* A time as 12:30, 12:30:15.5, 1:30 PM, a duration such as 25:00 or minutes and seconds
+ * such as 10:30.5. */
 static bool read_time(Span span, FormulaTyped *typed) {
   size_t at = 0;
   int count, decimals = 0;
@@ -285,9 +281,17 @@ static bool read_time(Span span, FormulaTyped *typed) {
   }
   double second = 0;
   bool seconds = at < span.length && span.text[at] == ':';
-  if (seconds) {
-    at++;
-    second = read_digits(span, &at, 2, &count);
+  bool only_minutes = at < span.length && span.text[at] == '.';
+  if (only_minutes) {
+    second = minute;
+    minute = hour;
+    hour = 0;
+  }
+  if (seconds || only_minutes) {
+    if (seconds) {
+      at++;
+      second = read_digits(span, &at, 2, &count);
+    }
     if (!count) {
       return false;
     }
@@ -308,7 +312,7 @@ static bool read_time(Span span, FormulaTyped *typed) {
   if (rest.length == 2 && (rest.text[1] | 32) == 'm') {
     half = (rest.text[0] | 32) == 'a' ? 1 : (rest.text[0] | 32) == 'p' ? 2 : 0;
   }
-  if ((rest.length && !half) || minute > 59 || second >= 60 ||
+  if ((rest.length && (!half || only_minutes)) || minute > 59 || second >= 60 ||
       (half && (hour < 1 || hour > 12))) {
     return false;
   }
@@ -316,10 +320,11 @@ static bool read_time(Span span, FormulaTyped *typed) {
     hour = hour % 12 + (half == 2 ? 12 : 0);
   }
   typed->value = (hour * 3600.0 + minute * 60.0 + second) / 86400;
-  const char *format = hour > 23 ? (seconds ? "[h]:mm:ss" : "[h]:mm")
-                       : half    ? (seconds ? "h:mm:ss AM/PM" : "h:mm AM/PM")
-                       : seconds ? "h:mm:ss"
-                                 : "h:mm";
+  const char *format = hour > 23      ? (seconds ? "[h]:mm:ss" : "[h]:mm")
+                       : half         ? (seconds ? "h:mm:ss AM/PM" : "h:mm AM/PM")
+                       : only_minutes ? "mm:ss"
+                       : seconds      ? "h:mm:ss"
+                                      : "h:mm";
   strcpy(typed->format, format);
   if (decimals && hour <= 23 && !half) {
     size_t length = strlen(typed->format);
@@ -334,8 +339,9 @@ static bool read_time(Span span, FormulaTyped *typed) {
 
 static bool read_moment(Span span, const FormulaCalendar *calendar,
                         FormulaTyped *typed) {
-  if (read_date(span, calendar, &typed->value)) {
-    strcpy(typed->format, "yyyy-mm-dd");
+  const char *format;
+  if (read_date(span, calendar, &typed->value, &format)) {
+    strcpy(typed->format, format);
     return true;
   }
   /* A date and a time with a space or "T" between them. */
@@ -354,13 +360,16 @@ static bool read_moment(Span span, const FormulaCalendar *calendar,
   if (split && end < split) {
     Span date = {span.text, end};
     double day;
-    if (!read_date(date, calendar, &day) || !read_time(rest_of(span, split), typed) ||
-        typed->value >= 1) {
+    if (!read_date(date, calendar, &day, &format) ||
+        !read_time(rest_of(span, split), typed) || typed->value >= 1) {
       return false;
     }
     typed->value += day;
-    strcpy(typed->format,
-           strcmp(typed->format, "h:mm") ? "yyyy-mm-dd hh:mm:ss" : "yyyy-mm-dd hh:mm");
+    char time[24];
+    strcpy(time, typed->format);
+    strcpy(typed->format, format);
+    strcat(typed->format, *format == 'y' && time[0] == 'h' ? " h" : " ");
+    strcat(typed->format, time);
     return true;
   }
   return read_time(span, typed);
@@ -468,16 +477,7 @@ bool formula_read_number(const char *text, size_t length, FormulaCalendar calend
       return false;
     }
     typed->value /= 100;
-    strcpy(typed->format, "0");
-    if (decimals) {
-      char *out = typed->format + 1;
-      *out++ = '.';
-      for (int i = 0; i < decimals && i < 30; i++) {
-        *out++ = '0';
-      }
-      *out = 0;
-    }
-    strcat(typed->format, "%");
+    strcpy(typed->format, decimals ? "0.00%" : "0%");
     return true;
   }
   if (span.text[0] == '(' && last == ')') {

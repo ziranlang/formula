@@ -3,6 +3,7 @@
  *
  *   sheet Data          starts a sheet, the first one holds the formulas
  *   A1<TAB>12           fills a cell as typed text
+ *   typed 5%<TAB>0.05<TAB>0%   reads typed text and compares value and number format
  *   =SUM(A1:A3)<TAB>60  calculates and compares, {=...} as an array formula
  *
  * Results are written as formulas: 60, "text", TRUE, #N/A or {1,2;3,4}. With -p
@@ -231,6 +232,26 @@ static bool same(const FormulaValue *got, const FormulaValue *wanted) {
                                     : got->as.logical == wanted->as.logical;
 }
 
+/* Whether typed text gives the value and the number format of a case. */
+static bool typed_matches(const char *text, const char *wanted, const char *format) {
+  FormulaCalendar calendar = {2026, false};
+  FormulaArena arena = {NULL, 0};
+  char found[48], expected[256];
+  FormulaValue value = formula_read_typed(text, strlen(text), calendar, found);
+  snprintf(expected, sizeof expected, "=%s", wanted);
+  FormulaTree *tree = formula_parse(expected, strlen(expected));
+  FormulaValue right = calculate(tree, &arena, 0, 99, 0, false);
+  bool good = same(&value, &right) && strcmp(found, format) == 0;
+  if (!good) {
+    printf("%s gives ", text);
+    print_value(&value);
+    printf(" with %s, not %s with %s\n", found, wanted, format);
+  }
+  formula_tree_free(tree);
+  formula_arena_free(&arena);
+  return good;
+}
+
 int main(int count, char **args) {
   static char line[LINE];
   bool print = count > 2 && strcmp(args[1], "-p") == 0, body = false;
@@ -264,6 +285,16 @@ int main(int count, char **args) {
       continue;
     }
     char *tab = strrchr(line, '\t');
+    if (strncmp(line, "typed ", 6) == 0) {
+      char *middle = strchr(line, '\t');
+      if (!middle || middle == tab) {
+        return 2;
+      }
+      *middle = *tab = 0;
+      checked++;
+      failed += !typed_matches(line + 6, middle + 1, tab + 1);
+      continue;
+    }
     if (line[0] != '=' && line[0] != '{') {
       if (!tab) {
         return 2;
