@@ -1,0 +1,768 @@
+#include "functions.h"
+
+/* Describing samples, OpenFormula 6.18. */
+
+typedef Value (*Measure)(const Numbers *numbers);
+
+static Value divided(double value, double by) {
+  return by == 0 ? value_error(FORMULA_ERROR_DIVIDE) : value_number(value / by);
+}
+
+static Value measure(Call *call, bool all, Measure run) {
+  Numbers numbers = numbers_from(call, 0, call->count, all);
+  return numbers.error ? value_error(numbers.error) : run(&numbers);
+}
+
+static double squares_of(const Numbers *numbers) {
+  return squares_around(numbers->items, numbers->count,
+                        mean_of(numbers->items, numbers->count));
+}
+
+static Value measure_average(const Numbers *numbers) {
+  return divided(sum_of(numbers->items, numbers->count), numbers->count);
+}
+
+static Value measure_max(const Numbers *numbers) {
+  double result = numbers->count ? numbers->items[0] : 0;
+  for (int32_t i = 1; i < numbers->count; i++) {
+    result = numbers->items[i] > result ? numbers->items[i] : result;
+  }
+  return value_number(result);
+}
+
+static Value measure_min(const Numbers *numbers) {
+  double result = numbers->count ? numbers->items[0] : 0;
+  for (int32_t i = 1; i < numbers->count; i++) {
+    result = numbers->items[i] < result ? numbers->items[i] : result;
+  }
+  return value_number(result);
+}
+
+static Value measure_product(const Numbers *numbers) {
+  double result = numbers->count > 0;
+  for (int32_t i = 0; i < numbers->count; i++) {
+    result *= numbers->items[i];
+  }
+  return value_number(result);
+}
+
+static Value measure_sum(const Numbers *numbers) {
+  return value_number(sum_of(numbers->items, numbers->count));
+}
+
+static Value measure_var(const Numbers *numbers) {
+  return numbers->count < 2 ? value_error(FORMULA_ERROR_DIVIDE)
+                            : value_number(squares_of(numbers) / (numbers->count - 1));
+}
+
+static Value measure_varp(const Numbers *numbers) {
+  return numbers->count < 1 ? value_error(FORMULA_ERROR_DIVIDE)
+                            : value_number(squares_of(numbers) / numbers->count);
+}
+
+static Value root(Value value) {
+  return is_error(value) ? value : value_number(sqrt(value.as.number));
+}
+
+static Value measure_stdev(const Numbers *numbers) {
+  return root(measure_var(numbers));
+}
+
+static Value measure_stdevp(const Numbers *numbers) {
+  return root(measure_varp(numbers));
+}
+
+static Value measure_devsq(const Numbers *numbers) {
+  return value_number(numbers->count ? squares_of(numbers) : 0);
+}
+
+static Value measure_avedev(const Numbers *numbers) {
+  if (!numbers->count) {
+    return bad_number();
+  }
+  double mean = mean_of(numbers->items, numbers->count), sum = 0;
+  for (int32_t i = 0; i < numbers->count; i++) {
+    sum += fabs(numbers->items[i] - mean);
+  }
+  return value_number(sum / numbers->count);
+}
+
+/* The sum of a power of the distances from the mean, in units of DEVIATION. */
+static double moment_sum(const Numbers *numbers, int power, double deviation) {
+  double mean = mean_of(numbers->items, numbers->count), sum = 0;
+  for (int32_t i = 0; i < numbers->count; i++) {
+    double unit = (numbers->items[i] - mean) / deviation;
+    sum += power == 3 ? unit * unit * unit : unit * unit * unit * unit;
+  }
+  return sum;
+}
+
+static Value measure_skew(const Numbers *numbers) {
+  double n = numbers->count;
+  if (n < 3) {
+    return value_error(FORMULA_ERROR_DIVIDE);
+  }
+  double deviation = sqrt(squares_of(numbers) / (n - 1));
+  if (deviation == 0) {
+    return value_error(FORMULA_ERROR_DIVIDE);
+  }
+  return value_number(moment_sum(numbers, 3, deviation) * n / ((n - 1) * (n - 2)));
+}
+
+static Value measure_skewp(const Numbers *numbers) {
+  double n = numbers->count;
+  if (n < 1) {
+    return value_error(FORMULA_ERROR_DIVIDE);
+  }
+  double deviation = sqrt(squares_of(numbers) / n);
+  return deviation == 0 ? value_error(FORMULA_ERROR_DIVIDE)
+                        : value_number(moment_sum(numbers, 3, deviation) / n);
+}
+
+static Value measure_kurt(const Numbers *numbers) {
+  double n = numbers->count;
+  if (n < 4) {
+    return value_error(FORMULA_ERROR_DIVIDE);
+  }
+  double deviation = sqrt(squares_of(numbers) / (n - 1));
+  if (deviation == 0) {
+    return value_error(FORMULA_ERROR_DIVIDE);
+  }
+  return value_number(moment_sum(numbers, 4, deviation) * n * (n + 1) /
+                          ((n - 1) * (n - 2) * (n - 3)) -
+                      3 * (n - 1) * (n - 1) / ((n - 2) * (n - 3)));
+}
+
+static Value measure_kurtp(const Numbers *numbers) {
+  double n = numbers->count;
+  if (n < 1) {
+    return value_error(FORMULA_ERROR_DIVIDE);
+  }
+  double deviation = sqrt(squares_of(numbers) / n);
+  return deviation == 0 ? value_error(FORMULA_ERROR_DIVIDE)
+                        : value_number(moment_sum(numbers, 4, deviation) / n - 3);
+}
+
+static Value measure_median(const Numbers *numbers) {
+  int32_t n = numbers->count;
+  if (!n) {
+    return bad_number();
+  }
+  sort_numbers(numbers->items, n);
+  double upper = numbers->items[n / 2];
+  return value_number(n % 2 ? upper : (numbers->items[n / 2 - 1] + upper) / 2);
+}
+
+static Value measure_geomean(const Numbers *numbers) {
+  double sum = 0;
+  for (int32_t i = 0; i < numbers->count; i++) {
+    if (numbers->items[i] < 0) {
+      return bad_number();
+    }
+    if (numbers->items[i] == 0) {
+      return value_number(0);
+    }
+    sum += log(numbers->items[i]);
+  }
+  return numbers->count ? value_number(exp(sum / numbers->count)) : bad_number();
+}
+
+static Value measure_harmean(const Numbers *numbers) {
+  double sum = 0;
+  for (int32_t i = 0; i < numbers->count; i++) {
+    if (numbers->items[i] <= 0) {
+      return bad_number();
+    }
+    sum += 1 / numbers->items[i];
+  }
+  return numbers->count ? value_number(numbers->count / sum) : bad_number();
+}
+
+#define MEASURE(name, all, run)                                                        \
+  static Value name(Call *call) {                                                      \
+    return measure(call, all, run);                                                    \
+  }
+
+MEASURE(run_average, false, measure_average)
+MEASURE(run_averagea, true, measure_average)
+MEASURE(run_max, false, measure_max)
+MEASURE(run_maxa, true, measure_max)
+MEASURE(run_min, false, measure_min)
+MEASURE(run_mina, true, measure_min)
+MEASURE(run_var, false, measure_var)
+MEASURE(run_varp, false, measure_varp)
+MEASURE(run_vara, true, measure_var)
+MEASURE(run_varpa, true, measure_varp)
+MEASURE(run_stdev, false, measure_stdev)
+MEASURE(run_stdevp, false, measure_stdevp)
+MEASURE(run_stdeva, true, measure_stdev)
+MEASURE(run_stdevpa, true, measure_stdevp)
+MEASURE(run_devsq, false, measure_devsq)
+MEASURE(run_avedev, false, measure_avedev)
+MEASURE(run_skew, false, measure_skew)
+MEASURE(run_skewp, false, measure_skewp)
+MEASURE(run_kurt, false, measure_kurt)
+MEASURE(run_kurtp, false, measure_kurtp)
+MEASURE(run_median, false, measure_median)
+MEASURE(run_geomean, false, measure_geomean)
+MEASURE(run_harmean, false, measure_harmean)
+
+/* How often each number comes, for the ones that come most often. */
+static Value modes(Call *call, bool several) {
+  Numbers numbers = numbers_from(call, 0, call->count, false);
+  FormulaArena *arena = call->context->arena;
+  if (numbers.error) {
+    return value_error(numbers.error);
+  }
+  int32_t n = numbers.count;
+  double *sorted = formula_allocate(arena, ((size_t)n + 1) * sizeof *sorted);
+  double *found = formula_allocate(arena, ((size_t)n + 1) * sizeof *found);
+  if (!sorted || !found) {
+    return value_error(FORMULA_ERROR_MEMORY);
+  }
+  if (n) {
+    memcpy(sorted, numbers.items, (size_t)n * sizeof *sorted);
+  }
+  sort_numbers(sorted, n);
+  int32_t most = 1, count = 0;
+  for (int32_t i = 0; i < n;) {
+    int32_t end = i;
+    while (end < n && sorted[end] == sorted[i]) {
+      end++;
+    }
+    if (end - i > most) {
+      most = end - i;
+      count = 0;
+    }
+    if (end - i == most) {
+      found[count++] = sorted[i];
+    }
+    i = end;
+  }
+  if (most < 2) {
+    return value_error(FORMULA_ERROR_MISSING);
+  }
+  if (several) {
+    Matrix *matrix = formula_matrix(arena, count, 1);
+    for (int32_t i = 0; matrix && i < count; i++) {
+      matrix->values[i] = value_number(found[i]);
+    }
+    return value_matrix(matrix);
+  }
+  /* The one that comes first in the sample. */
+  for (int32_t i = 0; i < n; i++) {
+    for (int32_t j = 0; j < count; j++) {
+      if (numbers.items[i] == found[j]) {
+        return value_number(found[j]);
+      }
+    }
+  }
+  return value_error(FORMULA_ERROR_MISSING);
+}
+
+static Value run_mode(Call *call) {
+  return modes(call, false);
+}
+
+static Value run_mode_mult(Call *call) {
+  return modes(call, true);
+}
+
+/* ------------------------------------------------------------------------- order */
+
+/* The numbers of the first argument in ascending order. */
+static int sorted_sample(Call *call, Numbers *numbers) {
+  *numbers = numbers_from(call, 0, 1, false);
+  if (!numbers->error && numbers->count == 0) {
+    return FORMULA_ERROR_NUMBER;
+  }
+  if (!numbers->error) {
+    sort_numbers(numbers->items, numbers->count);
+  }
+  return numbers->error;
+}
+
+static Value run_large(Call *call) {
+  Numbers numbers;
+  int error = sorted_sample(call, &numbers);
+  double place = ceil(number_at(call, 1));
+  if (error) {
+    return value_error(error);
+  }
+  return place >= 1 && place <= numbers.count
+             ? value_number(numbers.items[numbers.count - (int32_t)place])
+             : bad_number();
+}
+
+static Value run_small(Call *call) {
+  Numbers numbers;
+  int error = sorted_sample(call, &numbers);
+  double place = ceil(number_at(call, 1));
+  if (error) {
+    return value_error(error);
+  }
+  return place >= 1 && place <= numbers.count
+             ? value_number(numbers.items[(int32_t)place - 1])
+             : bad_number();
+}
+
+/* The value at a place between the sorted numbers, counted from zero. */
+static Value between(const Numbers *numbers, double place) {
+  double low = floor(place), part = place - low;
+  if (!(place >= 0 && place <= numbers->count - 1)) {
+    return bad_number();
+  }
+  double value = numbers->items[(int32_t)low];
+  if (part > 0) {
+    value += part * (numbers->items[(int32_t)low + 1] - value);
+  }
+  return value_number(value);
+}
+
+static Value quantile(Call *call, double part, bool exclusive) {
+  Numbers numbers;
+  int error = sorted_sample(call, &numbers);
+  if (error) {
+    return value_error(error);
+  }
+  if (!(part >= 0 && part <= 1)) {
+    return bad_number();
+  }
+  return between(&numbers, exclusive ? part * (numbers.count + 1.0) - 1
+                                     : part * (numbers.count - 1.0));
+}
+
+static Value run_percentile(Call *call) {
+  return quantile(call, number_at(call, 1), false);
+}
+
+static Value run_percentile_exc(Call *call) {
+  return quantile(call, number_at(call, 1), true);
+}
+
+static Value run_quartile(Call *call) {
+  return quantile(call, truncate(number_at(call, 1)) / 4, false);
+}
+
+static Value run_quartile_exc(Call *call) {
+  double quarter = truncate(number_at(call, 1));
+  return quarter >= 1 && quarter <= 3 ? quantile(call, quarter / 4, true)
+                                      : bad_number();
+}
+
+static Value percent_rank(Call *call, bool exclusive) {
+  Numbers numbers;
+  int error = sorted_sample(call, &numbers);
+  double x = number_at(call, 1), digits = floor(number_or(call, 2, 3));
+  if (error) {
+    return value_error(error);
+  }
+  int32_t n = numbers.count, below = 0;
+  if (digits < 1) {
+    return bad_number();
+  }
+  if (x < numbers.items[0] || x > numbers.items[n - 1]) {
+    return value_error(FORMULA_ERROR_MISSING);
+  }
+  while (below < n && numbers.items[below] < x) {
+    below++;
+  }
+  double place = below;
+  if (numbers.items[below] != x) {
+    double low = numbers.items[below - 1], high = numbers.items[below];
+    place = below - 1 + (x - low) / (high - low);
+  }
+  double rank = exclusive ? (place + 1) / (n + 1.0) : n == 1 ? 1 : place / (n - 1.0);
+  return value_number(round_down(rank, digits));
+}
+
+static Value run_percentrank(Call *call) {
+  return percent_rank(call, false);
+}
+
+static Value run_percentrank_exc(Call *call) {
+  return percent_rank(call, true);
+}
+
+static Value rank(Call *call, bool average) {
+  Numbers numbers = numbers_from(call, 1, 2, false);
+  double x = number_at(call, 0), before = 0, equal = 0;
+  bool ascending = number_or(call, 2, 0) != 0;
+  if (numbers.error || (call->args[1].kind != FORMULA_REFERENCE &&
+                        call->args[1].kind != FORMULA_MATRIX)) {
+    return value_error(numbers.error ? numbers.error : FORMULA_ERROR_VALUE);
+  }
+  for (int32_t i = 0; i < numbers.count; i++) {
+    before += ascending ? numbers.items[i] < x : numbers.items[i] > x;
+    equal += numbers.items[i] == x;
+  }
+  return value_number(before + 1 + (average && equal > 1 ? (equal - 1) / 2 : 0));
+}
+
+static Value run_rank(Call *call) {
+  return rank(call, false);
+}
+
+static Value run_rank_avg(Call *call) {
+  return rank(call, true);
+}
+
+static Value run_trimmean(Call *call) {
+  Numbers numbers;
+  int error = sorted_sample(call, &numbers);
+  double part = number_at(call, 1);
+  if (error) {
+    return value_error(error);
+  }
+  if (!(part >= 0 && part < 1)) {
+    return bad_number();
+  }
+  int32_t cut = (int32_t)floor(units_in(numbers.count * part, 2));
+  return value_number(mean_of(numbers.items + cut, numbers.count - 2 * cut));
+}
+
+static Value run_standardize(Call *call) {
+  double deviation = number_at(call, 2);
+  return deviation <= 0
+             ? bad_number()
+             : value_number((number_at(call, 0) - number_at(call, 1)) / deviation);
+}
+
+/* ---------------------------------------------------------------------- counting */
+
+typedef struct {
+  double numbers, values;
+} Counts;
+
+static bool count_value(void *state, const Value *value, bool direct) {
+  Counts *counts = state;
+  (void)direct;
+  counts->numbers += value->kind == FORMULA_NUMBER;
+  counts->values++;
+  return true;
+}
+
+static Counts count_values(Call *call, int first) {
+  Counts counts = {0, 0};
+  each_value(call, first, call->count, count_value, &counts);
+  return counts;
+}
+
+static Value run_count(Call *call) {
+  return value_number(count_values(call, 0).numbers);
+}
+
+static Value run_counta(Call *call) {
+  return value_number(count_values(call, 0).values);
+}
+
+static bool count_filled(void *state, const Value *value, bool direct) {
+  (void)direct;
+  *(double *)state += value->kind != FORMULA_TEXT || value->length > 0;
+  return true;
+}
+
+/* Cells without content and with empty text. */
+static Value run_countblank(Call *call) {
+  double cells = 0, filled = 0;
+  for (int i = 0; i < call->count; i++) {
+    const Value *value = &call->args[i];
+    if (value->kind == FORMULA_REFERENCE) {
+      for (int32_t j = 0; j < value->as.areas->count; j++) {
+        const Area *area = &value->as.areas->areas[j];
+        cells += (area->bottom - area->top + 1.0) * (area->right - area->left + 1.0) *
+                 (area->last_sheet - area->sheet + 1.0);
+      }
+    } else if (value->kind == FORMULA_MATRIX) {
+      cells += (double)value->as.matrix->rows * value->as.matrix->columns;
+    } else {
+      cells++;
+    }
+  }
+  each_value(call, 0, call->count, count_filled, &filled);
+  return value_number(cells - filled);
+}
+
+/* The function of SUBTOTAL and AGGREGATE by its number. */
+static Value total_of(int kind, const Numbers *numbers) {
+  static const Measure measures[] = {measure_average, NULL,           NULL,
+                                     measure_max,     measure_min,    measure_product,
+                                     measure_stdev,   measure_stdevp, measure_sum,
+                                     measure_var,     measure_varp};
+  return kind == 2 ? value_number(numbers->count) : measures[kind - 1](numbers);
+}
+
+/* Leaves out other subtotals, and hidden rows from 101 on. */
+static Value run_subtotal(Call *call) {
+  const FormulaHost *host = call->context->host;
+  double which = floor(number_at(call, 0));
+  bool visible = which > 100;
+  int kind = (int)(visible ? which - 100 : which);
+  Numbers numbers = {NULL, 0, 0, 0, call->context->arena, false};
+  double filled = 0;
+  if (!(which >= 1 && which <= 111) || kind < 1 || kind > 11) {
+    return bad_number();
+  }
+  for (int i = 1; i < call->count; i++) {
+    if (call->args[i].kind != FORMULA_REFERENCE) {
+      return bad_value();
+    }
+    View view;
+    int error = view_of(call->context, call->args[i], &view);
+    if (error) {
+      return value_error(error);
+    }
+    for (int32_t row = 0; row < view.rows; row++) {
+      for (int32_t column = 0; column < view.columns; column++) {
+        Value value = view_at(&view, row, column);
+        FormulaCellInfo info;
+        if (value.kind == FORMULA_EMPTY) {
+          continue;
+        }
+        memset(&info, 0, sizeof info);
+        if (host->describe &&
+            host->describe(host->state, view.area.sheet, view.area.top + row,
+                           view.area.left + column, &info) &&
+            (info.subtotal || (visible && info.hidden_row))) {
+          continue;
+        }
+        filled++;
+        if (value.kind == FORMULA_ERROR && kind != 2 && kind != 3) {
+          return value;
+        }
+        if (value.kind == FORMULA_NUMBER && !add_number(&numbers, value.as.number)) {
+          return value_error(FORMULA_ERROR_MEMORY);
+        }
+      }
+    }
+  }
+  return kind == 3 ? value_number(filled) : total_of(kind, &numbers);
+}
+
+/* -------------------------------------------------------------- with conditions */
+
+/* Up to this many ranges with a condition each. */
+enum { CONDITIONS = 128 };
+
+typedef struct {
+  View views[CONDITIONS];
+  Condition conditions[CONDITIONS];
+  int count;
+} Conditions;
+
+/* Reads pairs of a range and its condition from argument FIRST on. */
+static int read_conditions(Call *call, int first, Conditions *all) {
+  all->count = 0;
+  for (int i = first; i < call->count; i += 2) {
+    if (i + 1 >= call->count || all->count == CONDITIONS) {
+      return FORMULA_ERROR_VALUE;
+    }
+    View *view = &all->views[all->count];
+    if (call->args[i].kind != FORMULA_REFERENCE &&
+        call->args[i].kind != FORMULA_MATRIX) {
+      return FORMULA_ERROR_VALUE;
+    }
+    int error = view_of(call->context, call->args[i], view);
+    if (error) {
+      return error;
+    }
+    if (view->rows != all->views[0].rows || view->columns != all->views[0].columns) {
+      return FORMULA_ERROR_VALUE;
+    }
+    all->conditions[all->count++] = read_condition(call->context, call->args[i + 1]);
+  }
+  return FORMULA_ERROR_NONE;
+}
+
+static bool all_meet(const Conditions *all, int32_t row, int32_t column) {
+  for (int i = 0; i < all->count; i++) {
+    Value value = view_at(&all->views[i], row, column);
+    if (!meets(&all->conditions[i], &value)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/* The numbers of a range at the places that meet every condition. */
+static Value matching(Call *call, const Value *source, const Conditions *all,
+                      Measure run) {
+  View view;
+  Numbers numbers = {NULL, 0, 0, 0, call->context->arena, false};
+  int32_t rows = all->views[0].rows, columns = all->views[0].columns;
+  int error = view_of(call->context, *source, &view);
+  if (error) {
+    return value_error(error);
+  }
+  for (int32_t row = 0; row < rows; row++) {
+    for (int32_t column = 0; column < columns; column++) {
+      if (!all_meet(all, row, column)) {
+        continue;
+      }
+      Value value = view_at(&view, row, column);
+      if (value.kind == FORMULA_ERROR) {
+        return value;
+      }
+      if (value.kind == FORMULA_NUMBER && !add_number(&numbers, value.as.number)) {
+        return value_error(FORMULA_ERROR_MEMORY);
+      }
+    }
+  }
+  if (numbers.count == 0 && run != measure_sum) {
+    return value_error(FORMULA_ERROR_DIVIDE);
+  }
+  return run(&numbers);
+}
+
+static Conditions *new_conditions(Call *call) {
+  return formula_allocate(call->context->arena, sizeof(Conditions));
+}
+
+static Value run_countifs(Call *call) {
+  Conditions *all = new_conditions(call);
+  double count = 0;
+  int error = all ? read_conditions(call, 0, all) : FORMULA_ERROR_MEMORY;
+  if (error) {
+    return value_error(error);
+  }
+  for (int32_t row = 0; row < all->views[0].rows; row++) {
+    for (int32_t column = 0; column < all->views[0].columns; column++) {
+      count += all_meet(all, row, column);
+    }
+  }
+  return value_number(count);
+}
+
+/* SUMIF and AVERAGEIF: a range, its condition and the numbers, which start at the
+ * same place and take the size of the range, OpenFormula 6.16.62. */
+static Value one_condition(Call *call, Measure run) {
+  Conditions *all = new_conditions(call);
+  Value source = given(call, 2) ? call->args[2] : call->args[0];
+  Call pair = *call;
+  pair.count = 2;
+  int error = all ? read_conditions(&pair, 0, all) : FORMULA_ERROR_MEMORY;
+  if (error) {
+    return value_error(error);
+  }
+  const View *view = &all->views[0];
+  if (source.kind == FORMULA_REFERENCE) {
+    Area area = source.as.areas->areas[0];
+    area.bottom = area.top + view->rows - 1;
+    area.right = area.left + view->columns - 1;
+    if (area.bottom >= FORMULA_ROWS || area.right >= FORMULA_COLUMNS) {
+      return value_error(FORMULA_ERROR_REFERENCE);
+    }
+    source = formula_reference_area(call->context, area);
+  } else if (source.kind != FORMULA_MATRIX || source.as.matrix->rows < view->rows ||
+             source.as.matrix->columns < view->columns) {
+    return bad_value();
+  }
+  return is_error(source) ? source : matching(call, &source, all, run);
+}
+
+static Value run_sumif(Call *call) {
+  return one_condition(call, measure_sum);
+}
+
+static Value run_averageif(Call *call) {
+  return one_condition(call, measure_average);
+}
+
+static Value many_conditions(Call *call, Measure run) {
+  Conditions *all = new_conditions(call);
+  View view;
+  int error = all ? read_conditions(call, 1, all) : FORMULA_ERROR_MEMORY;
+  error = error ? error : view_of(call->context, call->args[0], &view);
+  if (error || view.rows != all->views[0].rows ||
+      view.columns != all->views[0].columns) {
+    return value_error(error ? error : FORMULA_ERROR_VALUE);
+  }
+  return matching(call, &call->args[0], all, run);
+}
+
+static Value run_sumifs(Call *call) {
+  return many_conditions(call, measure_sum);
+}
+
+static Value run_averageifs(Call *call) {
+  return many_conditions(call, measure_average);
+}
+
+static Value run_maxifs(Call *call) {
+  return many_conditions(call, measure_max);
+}
+
+static Value run_minifs(Call *call) {
+  return many_conditions(call, measure_min);
+}
+
+static Value run_percentof(Call *call) {
+  Numbers part = numbers_from(call, 0, 1, false), all = numbers_from(call, 1, 2, false);
+  if (part.error || all.error) {
+    return value_error(part.error ? part.error : all.error);
+  }
+  return divided(sum_of(part.items, part.count), sum_of(all.items, all.count));
+}
+
+const FormulaFunction formula_statistics_functions[] = {
+    {"AVEDEV", "*r", run_avedev, NULL, false},
+    {"AVERAGE", "*r", run_average, NULL, false},
+    {"AVERAGEA", "*r", run_averagea, NULL, false},
+    {"AVERAGEIF", "rv|r", run_averageif, NULL, false},
+    {"AVERAGEIFS", "rrv*rv", run_averageifs, NULL, false},
+    {"COUNT", "*a", run_count, NULL, false},
+    {"COUNTA", "*a", run_counta, NULL, false},
+    {"COUNTBLANK", "r*r", run_countblank, NULL, false},
+    {"COUNTIF", "rv", run_countifs, NULL, false},
+    {"COUNTIFS", "rv*rv", run_countifs, NULL, false},
+    {"DEVSQ", "*r", run_devsq, NULL, false},
+    {"GEOMEAN", "*r", run_geomean, NULL, false},
+    {"HARMEAN", "*r", run_harmean, NULL, false},
+    {"KURT", "*r", run_kurt, NULL, false},
+    {"KURTP", "*r", run_kurtp, NULL, false},
+    {"LARGE", "rn", run_large, NULL, false},
+    {"MAX", "*r", run_max, NULL, false},
+    {"MAXA", "*r", run_maxa, NULL, false},
+    {"MAXIFS", "rrv*rv", run_maxifs, NULL, false},
+    {"MEDIAN", "*r", run_median, NULL, false},
+    {"MIN", "*r", run_min, NULL, false},
+    {"MINA", "*r", run_mina, NULL, false},
+    {"MINIFS", "rrv*rv", run_minifs, NULL, false},
+    {"MODE", "*r", run_mode, NULL, false},
+    {"MODE.MULT", "*r", run_mode_mult, NULL, false},
+    {"MODE.SNGL", "*r", run_mode, NULL, false},
+    {"PERCENTILE", "rn", run_percentile, NULL, false},
+    {"PERCENTILE.EXC", "rn", run_percentile_exc, NULL, false},
+    {"PERCENTILE.INC", "rn", run_percentile, NULL, false},
+    {"PERCENTOF", "rr", run_percentof, "0.00%", false},
+    {"PERCENTRANK", "rn|n", run_percentrank, NULL, false},
+    {"PERCENTRANK.EXC", "rn|n", run_percentrank_exc, NULL, false},
+    {"PERCENTRANK.INC", "rn|n", run_percentrank, NULL, false},
+    {"QUARTILE", "rn", run_quartile, NULL, false},
+    {"QUARTILE.EXC", "rn", run_quartile_exc, NULL, false},
+    {"QUARTILE.INC", "rn", run_quartile, NULL, false},
+    {"RANK", "nr|n", run_rank, NULL, false},
+    {"RANK.AVG", "nr|n", run_rank_avg, NULL, false},
+    {"RANK.EQ", "nr|n", run_rank, NULL, false},
+    {"SKEW", "*r", run_skew, NULL, false},
+    {"SKEW.P", "*r", run_skewp, NULL, false},
+    {"SKEWP", "*r", run_skewp, NULL, false},
+    {"SMALL", "rn", run_small, NULL, false},
+    {"STANDARDIZE", "nnn", run_standardize, NULL, false},
+    {"STDEV", "*r", run_stdev, NULL, false},
+    {"STDEV.P", "*r", run_stdevp, NULL, false},
+    {"STDEV.S", "*r", run_stdev, NULL, false},
+    {"STDEVA", "*r", run_stdeva, NULL, false},
+    {"STDEVP", "*r", run_stdevp, NULL, false},
+    {"STDEVPA", "*r", run_stdevpa, NULL, false},
+    {"SUBTOTAL", "nr*r", run_subtotal, NULL, false},
+    {"SUMIF", "rv|r", run_sumif, NULL, false},
+    {"SUMIFS", "rrv*rv", run_sumifs, NULL, false},
+    {"TRIMMEAN", "rn", run_trimmean, NULL, false},
+    {"VAR", "*r", run_var, NULL, false},
+    {"VAR.P", "*r", run_varp, NULL, false},
+    {"VAR.S", "*r", run_var, NULL, false},
+    {"VARA", "*r", run_vara, NULL, false},
+    {"VARP", "*r", run_varp, NULL, false},
+    {"VARPA", "*r", run_varpa, NULL, false},
+    {NULL, NULL, NULL, NULL, false}};

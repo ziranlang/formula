@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Calculate formulas with 278 functions through `formula/calculate`, in C99 after OpenFormula.
 - Restore the TypeScript types of `formula/reference`.
 - Decode UTF-8 input before reading reference offsets or quoting sheet names.
 

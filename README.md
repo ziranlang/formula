@@ -1,5 +1,24 @@
 # Formula
 
+`ziran/formula/calculate` calculates spreadsheet formulas. Syntax and functions
+follow OpenFormula (ODF 1.3 part 4).
+
+- `calculate(formula, cells?)` returns a number, text, logical value or an error
+  such as `{ error: "#DIV/0!" }`. `cells(row, column, sheet)` supplies the values of
+  cells, counted from zero.
+- `calculateArray(formula, cells?)` calculates an array formula and returns its rows.
+
+```ts
+import { calculate } from "ziran/formula/calculate";
+
+calculate("=SUM(A1:A3)*2", (row) => row + 1);
+// 12
+```
+
+A function that is known but not there yet gives `#UNSUPPORTED!`. The engine itself is
+plain C99 behind `engine.h` and needs no ZX runtime. `tests/run.py` builds it with the
+system compiler and calculates the files in `tests/cases`.
+
 `ziran/formula/reference` exports the portable C99 reference parser and editor.
 Positions in text count UTF-16 code units. Sheet coordinates are zero-based.
 

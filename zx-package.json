@@ -3,8 +3,17 @@
   "imageFormat": "ZX01",
   "name": "ziran/formula",
   "license": "BSD-3-Clause",
-  "description": "Evaluate spreadsheet formulas and cell references.",
+  "description": "Read, calculate and rewrite spreadsheet formulas.",
+  "dependencies": {
+    "ziran/math": "d0e483cdb6ffb6358e36255282917dcc6c8f16fb",
+    "ziran/text": "a892758422024a31675632ff6cda9876719bf38a",
+    "ziran/time": "7da1cf90cdf4523f67a73b18f7b953ba50d33c86"
+  },
   "entries": {
+    "calculate": {
+      "source": "calculate.c",
+      "kind": "library"
+    },
     "integer": {
       "source": "integer.ts",
       "kind": "library"
@@ -18,6 +27,6 @@
       "kind": "library"
     }
   },
-  "hosts": {"include": ["axis.h", "decimal.h", "reference.h"]},
+  "hosts": {"include": ["axis.h", "dates.h", "decimal.h", "decimal_digits.h", "engine.h", "reference.h"]},
   "assets": ["LICENSE"]
 }
