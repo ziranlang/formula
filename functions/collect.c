@@ -5,6 +5,7 @@
 /* Reads the values of ranges, arrays and lists of arguments. */
 
 typedef struct {
+  Context *context;
   Visit visit;
   void *state;
   bool stopped;
@@ -14,6 +15,7 @@ static bool visit_cell(void *state, int32_t row, int32_t column, const Value *va
   CellVisitor *visitor = state;
   (void)row;
   (void)column;
+  formula_notice(visitor->context, value);
   if (value->kind != FORMULA_EMPTY) {
     visitor->stopped = !visitor->visit(visitor->state, value, false);
   }
@@ -44,7 +46,7 @@ static bool visit_area(Context *context, const Area *whole, CellVisitor *visitor
 }
 
 void each_value(Call *call, int first, int end, Visit visit, void *state) {
-  CellVisitor visitor = {visit, state, false};
+  CellVisitor visitor = {call->context, visit, state, false};
   for (int i = first; i < end && i < call->count; i++) {
     const Value *value = &call->args[i];
     if (value->kind == FORMULA_REFERENCE) {

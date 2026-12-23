@@ -806,7 +806,7 @@ Value formula_format(FormulaArena *arena, const Value *value, const char *code,
 
 FormulaFormatKind formula_format_kind(const char *code, size_t length) {
   Format format;
-  FormulaArena arena = {NULL, 0};
+  FormulaArena arena = {NULL, 0, false};
   FormulaFormatKind kind = FORMULA_FORMAT_NUMBER;
   if (length == 0 || (length == 7 && same_word(code, 7, "general"))) {
     return FORMULA_FORMAT_GENERAL;

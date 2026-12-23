@@ -5,6 +5,7 @@
 - Calculate formulas with 278 functions through `formula/calculate`, in C99 after OpenFormula.
 - Read more typed dates and times and keep the way they were written as the number format.
 - Keep the text of formulas from files that cannot be read, with the value `#UNSUPPORTED!`.
+- Show `#UNSUPPORTED!` in every formula that depends on a function that is not ready, also inside `IFERROR`.
 - Restore the TypeScript types of `formula/reference`.
 - Decode UTF-8 input before reading reference offsets or quoting sheet names.
 

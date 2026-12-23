@@ -91,6 +91,8 @@ typedef struct FormulaBlock FormulaBlock;
 typedef struct {
   FormulaBlock *top;
   size_t total;
+  /* Set once the running calculation met #UNSUPPORTED!. */
+  bool unsupported;
 } FormulaArena;
 
 typedef struct {
@@ -167,6 +169,8 @@ typedef struct {
   const char *strings;
   /* Uses a function such as RAND, or one whose cells are only known later. */
   bool changing;
+  /* Calls a function that is not there, or was kept without reading it. */
+  bool incomplete;
 } FormulaTree;
 
 /* Reads a formula that starts with "=". NULL when it is not one. The caller
@@ -176,6 +180,9 @@ void formula_tree_free(FormulaTree *tree);
 /* Holds a formula of a file that formula_parse cannot read, such as one with columns of
  * a table. Its value is #UNSUPPORTED! and its text stays as it is. */
 FormulaTree *formula_keep(const char *text, size_t length);
+bool formula_kept(const FormulaTree *tree);
+/* Whether the formula calls the function NAME, in capitals. */
+bool formula_calls(const FormulaTree *tree, const char *name);
 /* Whether every name in the formula is a function or one that FIND knows. */
 bool formula_names_known(const FormulaTree *tree,
                          bool (*find)(void *state, const char *name, size_t length),
@@ -242,7 +249,9 @@ typedef struct FormulaContext {
   int depth;
 } FormulaContext;
 
-/* The result as one value, or a matrix in array mode. */
+/* The result as one value, or a matrix in array mode. What depends on a function
+ * that is not there yet is #UNSUPPORTED! as well, even inside IFERROR or COUNT.
+ * Otherwise a wrong number would look like a right one. */
 FormulaValue formula_calculate(FormulaContext *context);
 
 /* Calls VISIT for each area the formula reads, following names. */

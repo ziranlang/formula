@@ -14,7 +14,7 @@ typedef struct {
   const char *text;
   uint32_t length, at;
   int depth;
-  bool failed, changing;
+  bool failed, changing, incomplete;
   FormulaToken *tokens;
   int32_t token_count, token_room;
   FormulaReference *references;
@@ -507,6 +507,7 @@ static int32_t named(Parser *parser, int32_t sheet, uint32_t start) {
     memcpy(parser->strings + parser->string_count, name, length);
     parser->string_count += length;
     parser->changing = parser->changing || (function && function->changing);
+    parser->incomplete = parser->incomplete || !function || !function->run;
     call_items(parser, node);
     return node;
   }
@@ -754,6 +755,7 @@ static FormulaTree *finish(const Parser *parser, int32_t root) {
   tree->node_count = parser->node_count;
   tree->root = root;
   tree->changing = parser->changing;
+  tree->incomplete = parser->incomplete;
   return tree;
 }
 
@@ -803,7 +805,23 @@ FormulaTree *formula_keep(const char *text, size_t length) {
   parser.tokens = &token;
   parser.nodes = &node;
   parser.node_count = 1;
+  parser.incomplete = true;
   return finish(&parser, 0);
+}
+
+bool formula_kept(const FormulaTree *tree) {
+  return !tree->token_count;
+}
+
+bool formula_calls(const FormulaTree *tree, const char *name) {
+  for (int32_t at = 0; at < tree->node_count; at++) {
+    const FormulaNode *node = &tree->nodes[at];
+    if (node->kind == NODE_CALL && node->function &&
+        !strcmp(node->function->name, name)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 bool formula_names_known(const FormulaTree *tree,

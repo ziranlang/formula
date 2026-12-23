@@ -35,7 +35,15 @@ Area formula_clip(Context *context, Area area) {
 }
 
 Value formula_cell(Context *context, int32_t sheet, int32_t row, int32_t column) {
-  return context->host->cell(context->host->state, sheet, row, column);
+  Value value = context->host->cell(context->host->state, sheet, row, column);
+  formula_notice(context, &value);
+  return value;
+}
+
+void formula_notice(Context *context, const Value *value) {
+  if (value->kind == FORMULA_ERROR && value->error == FORMULA_ERROR_UNSUPPORTED) {
+    context->arena->unsupported = true;
+  }
 }
 
 Matrix *formula_matrix(FormulaArena *arena, int32_t rows, int32_t columns) {
@@ -504,6 +512,7 @@ static Value call_function(Context *context, const FormulaNode *node) {
     return value_error(FORMULA_ERROR_NAME);
   }
   if (!function->run) {
+    context->arena->unsupported = true;
     return value_error(FORMULA_ERROR_UNSUPPORTED);
   }
   Signature signature = read_signature(function->signature);
@@ -629,8 +638,11 @@ Value formula_evaluate(Context *context, int32_t index) {
                       node->as.text.length);
   case NODE_LOGICAL:
     return value_logical(node->logical);
-  case NODE_ERROR:
-    return value_error(node->error);
+  case NODE_ERROR: {
+    Value error = value_error(node->error);
+    formula_notice(context, &error);
+    return error;
+  }
   case NODE_ARRAY:
     return array_value(context, node);
   case NODE_REFERENCE: {
@@ -657,11 +669,18 @@ Value formula_evaluate(Context *context, int32_t index) {
 }
 
 Value formula_calculate(Context *context) {
+  bool before = context->arena->unsupported;
+  context->arena->unsupported = false;
   Value value = formula_evaluate(context, context->tree->root);
   if (!context->array) {
     value = formula_scalar(context, value);
   } else if (value.kind == FORMULA_REFERENCE) {
     value = formula_as_matrix(context, value);
+  }
+  bool unsupported = context->arena->unsupported;
+  context->arena->unsupported = before;
+  if (unsupported) {
+    return value_error(FORMULA_ERROR_UNSUPPORTED);
   }
   return value.kind == FORMULA_EMPTY ? value_number(0) : value;
 }

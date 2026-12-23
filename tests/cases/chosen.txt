@@ -746,3 +746,21 @@ H4	2.0
 =DATE(1000,1,1)	-328717
 # #VALUE!
 =TEXT(60,"yyyy-mm-dd")	"1900-02-29"
+
+# A function that is not there yet never turns into a number.
+
+sheet Missing
+A1	1
+A2	=REGEXTEST("abc","b")
+A3	3
+A4	=IFERROR(A2,5)
+=IFERROR(REGEXTEST("abc","b"),0)	#UNSUPPORTED!
+=ISERROR(REGEXTEST("abc","b"))	#UNSUPPORTED!
+=COUNT(Missing!A1:A3)	#UNSUPPORTED!
+=IFERROR(Missing!A2,0)	#UNSUPPORTED!
+=IFERROR(SUM(Missing!A1:A3),0)	#UNSUPPORTED!
+=Missing!A4	#UNSUPPORTED!
+=IF(TRUE,1,REGEXTEST("abc","b"))	1
+=ROWS(Missing!A1:A3)	3
+=IFERROR(1/0,7)	7
+=SUM(Missing!A1,Missing!A3)	4

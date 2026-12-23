@@ -61,7 +61,7 @@ static FormulaValue cell_value(void *state, int32_t sheet, int32_t row,
   }
   Cell *cell = &sheets[sheet]->cells[row][column];
   if (cell->tree && cell->state != 2) {
-    FormulaArena arena = {NULL, 0};
+    FormulaArena arena = {NULL, 0, false};
     if (cell->state == 1) {
       empty.kind = FORMULA_ERROR;
       empty.error = FORMULA_ERROR_CIRCULAR;
@@ -238,7 +238,7 @@ static bool same(const FormulaValue *got, const FormulaValue *wanted) {
 /* Whether typed text gives the value and the number format of a case. */
 static bool typed_matches(const char *text, const char *wanted, const char *format) {
   FormulaCalendar calendar = {2026, false};
-  FormulaArena arena = {NULL, 0};
+  FormulaArena arena = {NULL, 0, false};
   char found[48], expected[256];
   FormulaValue value = formula_read_typed(text, strlen(text), calendar, found);
   snprintf(expected, sizeof expected, "=%s", wanted);
@@ -257,7 +257,7 @@ static bool typed_matches(const char *text, const char *wanted, const char *form
 
 /* Whether a change of a formula gives the text of a case. */
 static bool rewrite_matches(const char *line, const char *wanted) {
-  FormulaArena arena = {NULL, 0};
+  FormulaArena arena = {NULL, 0, false};
   FormulaText out;
   const char *text = strstr(line, " =") + 1;
   char first[64] = "", second[64] = "";
@@ -363,7 +363,7 @@ int main(int count, char **args) {
     bool array = line[0] == '{';
     char *formula = line + array;
     formula[strlen(formula) - array] = 0;
-    FormulaArena arena = {NULL, 0};
+    FormulaArena arena = {NULL, 0, false};
     FormulaTree *tree = formula_parse(formula, strlen(formula));
     FormulaValue value;
     if (tree) {
