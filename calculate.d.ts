@@ -1,5 +1,5 @@
 // Generated from the ZX01 image descriptor table.
-export type FormulaCells = (arg0: number, arg1: number, arg2: string) => FormulaValue;
+export type FormulaCells = (arg0: number, arg1: number, arg2?: string) => FormulaValue;
 export type FormulaValue = number | string | boolean | null | FormulaError;
 
 export interface FormulaError {

@@ -531,12 +531,15 @@ static double current_moment(const Call *call) {
   return call->context->from_1904 ? now - FORMULA_DAYS_TO_1904 : now;
 }
 
+/* Without a clock there is no answer rather than a wrong date. */
 static Value run_now(Call *call) {
-  return value_number(current_moment(call));
+  return call->context->host->now ? value_number(current_moment(call))
+                                  : value_error(FORMULA_ERROR_MISSING);
 }
 
 static Value run_today(Call *call) {
-  return value_number(floor(current_moment(call)));
+  return call->context->host->now ? value_number(floor(current_moment(call)))
+                                  : value_error(FORMULA_ERROR_MISSING);
 }
 
 static double epoch(const Call *call) {

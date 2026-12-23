@@ -9,11 +9,20 @@
  * that a function supplies. Errors in cells and results are records with the
  * error's name, so that they never pass for text. */
 
-typedef struct {
+typedef struct Run {
   zx_value cells;
-  FormulaArena *arena;
-  char *sheet;
-} Source;
+  FormulaArena arena;
+  FormulaTree *tree;
+  bool array;
+  /* Names of other sheets in the order the formula asks for them. The formula's own
+   * sheet is number 0. */
+  const char **sheets;
+  int32_t sheet_count, sheet_room;
+  struct Run *outer;
+} Run;
+
+/* The calculation in progress. A cell may calculate a formula of its own. */
+static Run *current;
 
 static zx_value from_text(const char *text, uint32_t length) {
   return zxv_string_from_utf8(text, length);
@@ -72,37 +81,94 @@ static FormulaValue to_value(zx_value source, FormulaArena *arena) {
 }
 
 static FormulaValue read_cell(void *state, int32_t sheet, int32_t row, int32_t column) {
-  Source *source = state;
-  if (!zxv_truth(source->cells)) {
+  Run *run = state;
+  if (!zxv_truth(run->cells)) {
     FormulaValue empty;
     memset(&empty, 0, sizeof empty);
     return empty;
   }
-  (void)sheet;
-  zx_value name = source->sheet ? zxv_string(source->sheet) : zxv_string("");
-  return to_value(zxv_call3(source->cells, zxv_number(row), zxv_number(column), name),
-                  source->arena);
+  zx_value value = sheet > 0
+                       ? zxv_call3(run->cells, zxv_number(row), zxv_number(column),
+                                   zxv_string(run->sheets[sheet - 1]))
+                       : zxv_call2(run->cells, zxv_number(row), zxv_number(column));
+  return to_value(value, &run->arena);
 }
 
 static int32_t find_sheet(void *state, const char *name, uint32_t length) {
-  (void)state;
-  (void)name;
-  (void)length;
-  return 0;
+  Run *run = state;
+  for (int32_t at = 0; at < run->sheet_count; at++) {
+    if (!formula_compare_text(run->sheets[at], strlen(run->sheets[at]), name, length)) {
+      return at + 1;
+    }
+  }
+  if (run->sheet_count == run->sheet_room) {
+    int32_t room = run->sheet_room ? run->sheet_room * 2 : 8;
+    const char **sheets =
+        formula_allocate(&run->arena, (size_t)room * sizeof(const char *));
+    if (!sheets) {
+      return -1;
+    }
+    for (int32_t at = 0; at < run->sheet_count; at++) {
+      sheets[at] = run->sheets[at];
+    }
+    run->sheets = sheets;
+    run->sheet_room = room;
+  }
+  char *copy = formula_allocate(&run->arena, (size_t)length + 1);
+  if (!copy) {
+    return -1;
+  }
+  memcpy(copy, name, length);
+  copy[length] = 0;
+  run->sheets[run->sheet_count++] = copy;
+  return run->sheet_count;
+}
+
+/* Jan:Mar!A1 needs the order of the sheets, which only a document knows. */
+static bool spans_sheets(const FormulaTree *tree) {
+  for (int32_t at = 0; at < tree->reference_count; at++) {
+    const FormulaReference *reference = &tree->references[at];
+    if (formula_compare_text(tree->strings + reference->sheet, reference->sheet_length,
+                             tree->strings + reference->last_sheet,
+                             reference->last_sheet_length)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static double field(zx_value local, const char *name) {
+  return zxv_as_number(zxv_get(local, zxv_string(name)));
 }
 
 /* Local time as a serial day. */
 static double now(void *state) {
   zx_value local = zxv_local_time(floor(zxv_now() / 1000));
   (void)state;
-  double day =
-      formula_serial((int)zxv_as_number(zxv_get(local, zxv_string("year"))),
-                     (int)zxv_as_number(zxv_get(local, zxv_string("month"))),
-                     (int)zxv_as_number(zxv_get(local, zxv_string("day"))), false);
-  double seconds = zxv_as_number(zxv_get(local, zxv_string("hour"))) * 3600 +
-                   zxv_as_number(zxv_get(local, zxv_string("min"))) * 60 +
-                   zxv_as_number(zxv_get(local, zxv_string("sec")));
-  return day + seconds / 86400;
+  double day = formula_serial((int)field(local, "year"), (int)field(local, "month"),
+                              (int)field(local, "day"), false);
+  return day + (field(local, "hour") * 3600 + field(local, "minute") * 60 +
+                field(local, "second")) /
+                   86400;
+}
+
+/* The host counts minutes behind UTC. */
+static double zone(void *state, double serial) {
+  double seconds = floor((serial - FORMULA_DAYS_TO_1970) * 86400);
+  (void)state;
+  return -field(zxv_local_time(seconds), "offset");
+}
+
+/* 52 random bits as a number in [0, 1). */
+static double random_number(void *state) {
+  zx_value digits = zxv_random_id();
+  double number = 0;
+  (void)state;
+  for (int at = 0; at < 13; at++) {
+    int digit = (int)zxv_char_code(digits, at);
+    number = number * 16 + (digit <= '9' ? digit - '0' : digit - 'a' + 10);
+  }
+  return number / 4503599627370496.0;
 }
 
 static FormulaTree *read_formula(zx_value formula) {
@@ -118,39 +184,65 @@ static FormulaTree *read_formula(zx_value formula) {
   return tree;
 }
 
-static zx_value run(zx_value formula, zx_value cells, bool array) {
-  FormulaTree *tree = read_formula(formula);
-  FormulaArena arena = {NULL, 0};
-  Source source = {cells, &arena, NULL};
+static zx_value from_result(const FormulaValue *value) {
+  if (value->kind != FORMULA_MATRIX) {
+    return from_value(value);
+  }
+  const FormulaMatrix *matrix = value->as.matrix;
+  zx_value result = zxv_array();
+  for (int32_t row = 0; row < matrix->rows; row++) {
+    zx_value line = zxv_array();
+    for (int32_t column = 0; column < matrix->columns; column++) {
+      zxv_append(line, from_value(&matrix->values[row * matrix->columns + column]));
+    }
+    zxv_append(result, line);
+  }
+  return result;
+}
+
+static zx_value run_current(zx_value state, zx_value arguments) {
+  Run *run = current;
   FormulaHost host;
   FormulaContext context;
+  (void)state;
+  (void)arguments;
   memset(&host, 0, sizeof host);
   memset(&context, 0, sizeof context);
-  host.state = &source;
+  host.state = run;
   host.cell = read_cell;
   host.find_sheet = find_sheet;
   host.now = now;
+  host.zone = zone;
+  host.random = random_number;
   context.host = &host;
-  context.arena = &arena;
-  context.tree = tree;
-  context.array = array;
+  context.arena = &run->arena;
+  context.tree = run->tree;
+  context.array = run->array;
   FormulaValue value = formula_calculate(&context);
-  zx_value result;
-  if (value.kind == FORMULA_MATRIX) {
-    const FormulaMatrix *matrix = value.as.matrix;
-    result = zxv_array();
-    for (int32_t row = 0; row < matrix->rows; row++) {
-      zx_value line = zxv_array();
-      for (int32_t column = 0; column < matrix->columns; column++) {
-        zxv_append(line, from_value(&matrix->values[row * matrix->columns + column]));
-      }
-      zxv_append(result, line);
-    }
-  } else {
-    result = from_value(&value);
+  return from_result(&value);
+}
+
+static zx_value run(zx_value formula, zx_value cells, bool array) {
+  Run run;
+  memset(&run, 0, sizeof run);
+  run.cells = cells;
+  run.array = array;
+  run.tree = read_formula(formula);
+  if (spans_sheets(run.tree)) {
+    formula_tree_free(run.tree);
+    return zxv_record("error", zxv_string(formula_error_text(FORMULA_ERROR_REFERENCE)));
   }
-  formula_arena_free(&arena);
-  formula_tree_free(tree);
+  /* An exception from CELLS passes on after the memory is free. */
+  run.outer = current;
+  current = &run;
+  zx_value outcome = zxv_protect(zxv_bind(run_current, zxv_undefined()));
+  current = run.outer;
+  formula_arena_free(&run.arena);
+  formula_tree_free(run.tree);
+  zx_value result = zxv_get(outcome, zxv_number(1));
+  if (!zxv_truth(zxv_get(outcome, zxv_number(0)))) {
+    zxv_throw(result);
+  }
   return result;
 }
 
@@ -166,7 +258,7 @@ static void zx_module_init(void) {
   zxv_type_source(
       "export interface FormulaError { error: string; }\n"
       "export type FormulaValue = number | string | boolean | null | FormulaError;\n"
-      "export type FormulaCells = (row: number, column: number, sheet: string) => "
+      "export type FormulaCells = (row: number, column: number, sheet?: string) => "
       "FormulaValue;\n"
       "export declare const calculate: (formula: string, cells?: FormulaCells) => "
       "FormulaValue;\n"

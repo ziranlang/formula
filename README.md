@@ -4,8 +4,9 @@
 follow OpenFormula (ODF 1.3 part 4).
 
 - `calculate(formula, cells?)` returns a number, text, logical value or an error
-  such as `{ error: "#DIV/0!" }`. `cells(row, column, sheet)` supplies the values of
-  cells, counted from zero.
+  such as `{ error: "#DIV/0!" }`. `cells(row, column)` supplies the values of cells,
+  counted from zero. A cell of another sheet arrives as `cells(row, column, sheet)` with
+  the name from the formula. Ranges over several sheets give `#REF!` here.
 - `calculateArray(formula, cells?)` calculates an array formula and returns its rows.
 
 ```ts

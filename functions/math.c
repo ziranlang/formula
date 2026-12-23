@@ -458,7 +458,7 @@ static Value run_seriessum(Call *call) {
 
 static double random_number(Call *call) {
   const FormulaHost *host = call->context->host;
-  return host->random ? host->random(host->state) : 0.5;
+  return host->random ? host->random(host->state) : NAN;
 }
 
 static Value run_rand(Call *call) {

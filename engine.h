@@ -213,7 +213,9 @@ typedef struct {
                                   int32_t *home);
   bool (*describe)(void *state, int32_t sheet, int32_t row, int32_t column,
                    FormulaCellInfo *info);
-  /* Local time as a serial day, minutes ahead of UTC and numbers in [0, 1). */
+  /* Local time as a serial day, minutes ahead of UTC and numbers in [0, 1). Without a
+   * clock or random numbers their functions give errors. Without a zone local time is
+   * UTC. */
   double (*now)(void *state);
   double (*zone)(void *state, double serial);
   double (*random)(void *state);
