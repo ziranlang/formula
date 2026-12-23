@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep SUM totals working when rows or columns containing whole inputs are deleted.
+
 - Calculate formulas with 278 functions through `formula/calculate`, in C99 after OpenFormula.
 - Read more typed dates and times and keep the way they were written as the number format.
 - Keep the text of formulas from files that cannot be read, with the value `#UNSUPPORTED!`.

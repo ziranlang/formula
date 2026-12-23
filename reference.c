@@ -376,6 +376,54 @@ static zx_value zx_formula_column_name(zx_value value) {
   return units_to_text(letters + start, length - start);
 }
 
+/* Only a complete SUM argument can disappear harmlessly. Walk back over
+   earlier arguments, ignoring delimiters in nested calls and quoted text. */
+static bool sum_input(zx_value text, size_t length, const FormulaReference *ref) {
+  size_t end = ref->end, at = ref->start;
+  while (end < length && code_at(text, length, end) <= ' ') {
+    end++;
+  }
+  int after = code_at(text, length, end);
+  if (after != ',' && after != ';' && after != ')') {
+    return false;
+  }
+  while (at && code_at(text, length, at - 1) <= ' ') {
+    at--;
+  }
+  int before = at ? code_at(text, length, at - 1) : 0;
+  if (before != '(' && before != ',' && before != ';') {
+    return false;
+  }
+  int depth = 0, quote = 0;
+  while (at) {
+    int ch = code_at(text, length, --at);
+    if (quote) {
+      if (ch == quote) {
+        quote = 0;
+      }
+    } else if (ch == 39 || ch == '"') {
+      quote = ch;
+    } else if (ch == ')' || ch == '}') {
+      depth++;
+    } else if (ch == '(' || ch == '{') {
+      if (!depth) {
+        if (ch != '(') {
+          return false;
+        }
+        while (at && code_at(text, length, at - 1) <= ' ') {
+          at--;
+        }
+        return at >= 3 && (at == 3 || !name_character(code_at(text, length, at - 4))) &&
+               (code_at(text, length, at - 3) | 32) == 's' &&
+               (code_at(text, length, at - 2) | 32) == 'u' &&
+               (code_at(text, length, at - 1) | 32) == 'm';
+      }
+      depth--;
+    }
+  }
+  return false;
+}
+
 /* Structural edits move absolute coordinates too. Use the parsed corners in
    source order, including their $ markers, rather than the selection bounds. */
 static zx_value edit_references(zx_value text, zx_value target, zx_value replacement,
@@ -410,7 +458,8 @@ static zx_value edit_references(zx_value text, zx_value target, zx_value replace
         a >= (rows ? FORMULA_MAX_ROWS : FORMULA_MAX_COLUMNS) ||
         b >= (rows ? FORMULA_MAX_ROWS : FORMULA_MAX_COLUMNS)) {
       push(parts, text_slice(text, from, ref.start));
-      push(parts, zxv_string("#REF!"));
+      push(parts, count < 0 && sum_input(text, length, &ref) ? zxv_string("0")
+                                                             : zxv_string("#REF!"));
     } else {
       if (rows) {
         ref.first.row = a;
