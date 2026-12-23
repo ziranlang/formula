@@ -376,24 +376,8 @@ static zx_value zx_formula_column_name(zx_value value) {
   return units_to_text(letters + start, length - start);
 }
 
-/* Only a complete SUM argument can disappear harmlessly. Walk back over
-   earlier arguments, ignoring delimiters in nested calls and quoted text. */
-static bool sum_input(zx_value text, size_t length, const FormulaReference *ref) {
-  size_t end = ref->end, at = ref->start;
-  while (end < length && code_at(text, length, end) <= ' ') {
-    end++;
-  }
-  int after = code_at(text, length, end);
-  if (after != ',' && after != ';' && after != ')') {
-    return false;
-  }
-  while (at && code_at(text, length, at - 1) <= ' ') {
-    at--;
-  }
-  int before = at ? code_at(text, length, at - 1) : 0;
-  if (before != '(' && before != ',' && before != ';') {
-    return false;
-  }
+/* Walk over earlier arguments, ignoring nested calls and quoted text. */
+static enum FormulaInput argument_kind(zx_value text, size_t length, size_t at) {
   int depth = 0, quote = 0;
   while (at) {
     int ch = code_at(text, length, --at);
@@ -408,20 +392,88 @@ static bool sum_input(zx_value text, size_t length, const FormulaReference *ref)
     } else if (ch == '(' || ch == '{') {
       if (!depth) {
         if (ch != '(') {
-          return false;
+          return REQUIRED_INPUT;
         }
         while (at && code_at(text, length, at - 1) <= ' ') {
           at--;
         }
-        return at >= 3 && (at == 3 || !name_character(code_at(text, length, at - 4))) &&
-               (code_at(text, length, at - 3) | 32) == 's' &&
-               (code_at(text, length, at - 2) | 32) == 'u' &&
-               (code_at(text, length, at - 1) | 32) == 'm';
+        char name[32];
+        size_t start = at;
+        while (start && name_character(code_at(text, length, start - 1))) {
+          start--;
+        }
+        if (at - start >= sizeof name) {
+          return REQUIRED_INPUT;
+        }
+        for (size_t i = start; i < at; ++i) {
+          name[i - start] = (char)(code_at(text, length, i) | 32);
+        }
+        name[at - start] = 0;
+        return formula_input_kind(name);
       }
       depth--;
     }
   }
-  return false;
+  return REQUIRED_INPUT;
+}
+
+/* Remove one delimiter along with a list input. A preceding deletion may
+   already have consumed the separator on the left. */
+static const char *deleted_input(zx_value text, size_t length, size_t from,
+                                 FormulaReference *ref) {
+  size_t left = ref->start, right = ref->end;
+  while (left && code_at(text, length, left - 1) <= ' ') {
+    left--;
+  }
+  while (right < length && code_at(text, length, right) <= ' ') {
+    right++;
+  }
+  int a = left ? code_at(text, length, left - 1) : 0;
+  int b = code_at(text, length, right);
+  bool first = a == '(' || a == ',' || a == ';';
+  bool last = b == ')' || b == ',' || b == ';' || !b;
+  bool add_left = a == '+' || a == '-';
+  if (add_left) {
+    size_t previous = left - 1;
+    while (previous && code_at(text, length, previous - 1) <= ' ') {
+      previous--;
+    }
+    int ch = previous ? code_at(text, length, previous - 1) : 0;
+    /* A unary sign (as in A1/-A2) does not make this an additive term. */
+    if (!name_character(ch) && ch != ')' && ch != '%' && ch != '"' && ch < 128) {
+      return "#REF!";
+    }
+  }
+  bool add_right = b == '+' || b == '-';
+  if ((add_left &&
+       (last || add_right || b == '&' || b == '=' || b == '<' || b == '>')) ||
+      (add_right && (first || a == '=' || a == '<' || a == '>' || a == '&'))) {
+    return "0";
+  }
+  if ((a == '&' && (last || b == '&')) || (b == '&' && (first || a == '='))) {
+    return "\"\"";
+  }
+  if (!first || !last) {
+    return "#REF!";
+  }
+  enum FormulaInput kind = argument_kind(text, length, left);
+  if (kind == SUM_INPUT) {
+    return "0";
+  }
+  if (kind == LIST_INPUT || kind == COUNT_INPUT) {
+    if (a != '(' && left > from) {
+      ref->start = left - 1;
+      return "";
+    }
+    if (b == ',' || b == ';') {
+      ref->end = right + 1;
+      return "";
+    }
+    if (kind == COUNT_INPUT) {
+      return "";
+    }
+  }
+  return "#REF!";
 }
 
 /* Structural edits move absolute coordinates too. Use the parsed corners in
@@ -457,9 +509,9 @@ static zx_value edit_references(zx_value text, zx_value target, zx_value replace
     if (!formula_shift_interval(&a, &b, start, count) ||
         a >= (rows ? FORMULA_MAX_ROWS : FORMULA_MAX_COLUMNS) ||
         b >= (rows ? FORMULA_MAX_ROWS : FORMULA_MAX_COLUMNS)) {
+      const char *value = count < 0 ? deleted_input(text, length, from, &ref) : "#REF!";
       push(parts, text_slice(text, from, ref.start));
-      push(parts, count < 0 && sum_input(text, length, &ref) ? zxv_string("0")
-                                                             : zxv_string("#REF!"));
+      push(parts, zxv_string(value));
     } else {
       if (rows) {
         ref.first.row = a;
