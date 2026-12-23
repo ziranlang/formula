@@ -4,6 +4,9 @@
  *   sheet Data          starts a sheet, the first one holds the formulas
  *   A1<TAB>12           fills a cell as typed text
  *   typed 5%<TAB>0.05<TAB>0%   reads typed text and compares value and number format
+ *   move 1 2 =A1<TAB>=C2   compares a rewritten formula. The other changes are
+ *                       wrap ROWS COLUMNS HEIGHT WIDTH, rows START COUNT SHEET,
+ *                       columns START COUNT SHEET, rename OLD NEW and keep
  *   =SUM(A1:A3)<TAB>60  calculates and compares, {=...} as an array formula
  *
  * Results are written as formulas: 60, "text", TRUE, #N/A or {1,2;3,4}. With -p
@@ -252,6 +255,48 @@ static bool typed_matches(const char *text, const char *wanted, const char *form
   return good;
 }
 
+/* Whether a change of a formula gives the text of a case. */
+static bool rewrite_matches(const char *line, const char *wanted) {
+  FormulaArena arena = {NULL, 0};
+  FormulaText out;
+  const char *text = strstr(line, " =") + 1;
+  char first[64] = "", second[64] = "";
+  int a = 0, b = 0, c = 0, d = 0;
+  bool kept = strncmp(line, "keep ", 5) == 0;
+  FormulaTree *tree =
+      kept ? formula_keep(text, strlen(text)) : formula_parse(text, strlen(text));
+  memset(&out, 0, sizeof out);
+  out.arena = &arena;
+  if (!tree) {
+    printf("%s is not a formula\n", text);
+    return false;
+  }
+  if (kept || sscanf(line, "move %d %d", &a, &b) == 2) {
+    formula_relocate(tree, a, b, &out);
+  } else if (sscanf(line, "wrap %d %d %d %d", &a, &b, &c, &d) == 4) {
+    formula_wrap(tree, a, b, c, d, &out);
+  } else if (sscanf(line, "rename %63s %63s", first, second) == 2) {
+    bool gone = strcmp(second, "-") == 0;
+    formula_rename_sheet(tree, first, strlen(first), gone ? NULL : second,
+                         gone ? 0 : strlen(second), &out);
+  } else if (sscanf(line, "%63s %d %d %63s", second, &a, &b, first) == 4) {
+    FormulaEdit edit = {first, strlen(first), strcmp(second, "rows") == 0, a, b};
+    formula_shift(tree, &edit, strcmp(first, "here") == 0, &out);
+  }
+  if (kept) {
+    FormulaValue value = calculate(tree, &arena, 0, 99, 0, false);
+    out.failed = value.error != FORMULA_ERROR_UNSUPPORTED;
+  }
+  bool good = !out.failed && out.length == strlen(wanted) &&
+              memcmp(out.text, wanted, out.length) == 0;
+  if (!good) {
+    printf("%s gives %.*s, not %s\n", line, (int)out.length, out.text, wanted);
+  }
+  formula_tree_free(tree);
+  formula_arena_free(&arena);
+  return good;
+}
+
 int main(int count, char **args) {
   static char line[LINE];
   bool print = count > 2 && strcmp(args[1], "-p") == 0, body = false;
@@ -293,6 +338,12 @@ int main(int count, char **args) {
       *middle = *tab = 0;
       checked++;
       failed += !typed_matches(line + 6, middle + 1, tab + 1);
+      continue;
+    }
+    if (tab && strstr(line, " =") && line[0] >= 'a' && line[0] <= 'z') {
+      *tab = 0;
+      checked++;
+      failed += !rewrite_matches(line, tab + 1);
       continue;
     }
     if (line[0] != '=' && line[0] != '{') {

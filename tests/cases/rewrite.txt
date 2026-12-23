@@ -1,0 +1,52 @@
+# Formulas that move, follow edits and follow sheets, OpenFormula 5.7 and 5.8.
+
+# Copies: relative parts move, fixed ones stay.
+move 1 2 =A1	=C2
+move 1 2 =$A1+A$1+$A$1	=$A2+C$1+$A$1
+move 1 2 =SUM(A1:B2,$C$3:D4)	=SUM(C2:D3,$C$3:F5)
+move 1 2 =SUM( A1 , "A1" )*Data!B2	=SUM( C2 , "A1" )*Data!D3
+move 1 2 ='My ''sheet'''!A1&"it's"	='My ''sheet'''!C2&"it's"
+move 1 2 =SUM(A:A,1:1,$B:C)	=SUM(C:C,2:2,$B:E)
+move -1 0 =A1+B2	=#REF!+B1
+move 0 -1 =A1+B2	=#REF!+A2
+move -1 0 =SUM(A1:A3)	=SUM(#REF!)
+move 1 0 =A16777216	=#REF!
+move 0 1 =XFD1	=#REF!
+move 5 0 =Rate*2+LOG10(100)	=Rate*2+LOG10(100)
+move 1 1 =Jan:Mar!A1	=Jan:Mar!B2
+
+# Around the edges of a sheet, as conditional formats keep their references.
+wrap 0 -2 1048576 16384 =MOD(C1,2)=0	=MOD(A1,2)=0
+wrap -2 -1 1048576 16384 =B1+1	=A1048575+1
+wrap 2 1 1048576 16384 =A1048575+1	=B1+1
+wrap 0 -9 1048576 16384 =A1	=XEV1
+wrap 0 9 1048576 16384 =XEV1	=A1
+wrap -4 0 65536 256 =$C$3>A1	=$C$3>A65533
+
+# Rows and columns inserted before START, or deleted from it. "here" is the sheet the
+# formula stands on.
+rows 1 2 here =A1+A2+A3	=A1+A4+A5
+rows 1 2 here =SUM(A1:A3)+$A$2	=SUM(A1:A5)+$A$4
+rows 1 -1 here =A1+A2+A3	=A1+#REF!+A2
+rows 1 -2 here =SUM(A1:A6)	=SUM(A1:A4)
+rows 1 -2 here =SUM(A3:A6)	=SUM(A2:A4)
+rows 1 -2 here =SUM(A1:A3)	=SUM(A1:A1)
+rows 1 -2 here =SUM(A2:A3)	=SUM(#REF!)
+rows 1 2 here =Data!A3+A3	=Data!A3+A5
+rows 1 2 Data =Data!A3+A3	=Data!A5+A3
+rows 1 2 Data ='data'!A3	='data'!A5
+rows 1 2 here =SUM(A:A,2:3)	=SUM(A:A,4:5)
+columns 1 1 here =A1+B1+SUM(A1:C1)	=A1+C1+SUM(A1:D1)
+columns 0 -1 here =A1+B1+SUM(A1:C1)	=#REF!+A1+SUM(A1:B1)
+columns 1 1 here =SUM(A:C,1:1)	=SUM(A:D,1:1)
+
+# Sheets with another name, or deleted.
+rename Data Prices =Data!A1+DATA!B1+Data2!A1	=Prices!A1+Prices!B1+Data2!A1
+rename Data It's =Data!A1&"Data!A1"	='It''s'!A1&"Data!A1"
+rename Data A1 =Data!A1	='A1'!A1
+rename Data - =Data!A1+B1	=#REF!+B1
+
+# Formulas of files that nobody can calculate keep their text.
+keep =Table1[Price]*2	=Table1[Price]*2
+keep =SUM(A1:A2	=SUM(A1:A2
+keep =	=

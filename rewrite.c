@@ -165,11 +165,16 @@ static bool rewrite(const FormulaTree *tree, Changer change, const void *state,
 
 typedef struct {
   int32_t rows, columns;
+  /* The size of the sheet when references wrap around, otherwise zero. */
+  int32_t height, width;
 } Distance;
 
-static bool move_by(int32_t *position, int32_t distance, int32_t limit) {
+static bool move_by(int32_t *position, int32_t distance, int32_t limit, int32_t wrap) {
   /* Both sides stay far below what 32 bits hold. */
   *position += distance;
+  if (wrap) {
+    *position = (*position % wrap + wrap) % wrap;
+  }
   return *position >= 0 && *position < limit;
 }
 
@@ -182,19 +187,23 @@ static Change relocate_reference(const void *state, const FormulaTree *tree,
   (void)tree;
   if (!(flags & FORMULA_WHOLE_COLUMNS)) {
     if (!(flags & FORMULA_FIXED_ROW)) {
-      inside = move_by(&reference->row, distance->rows, FORMULA_ROWS) && inside;
+      inside = move_by(&reference->row, distance->rows, FORMULA_ROWS, distance->height);
     }
     if (!(flags & FORMULA_FIXED_LAST_ROW)) {
-      inside = move_by(&reference->last_row, distance->rows, FORMULA_ROWS) && inside;
+      inside = move_by(&reference->last_row, distance->rows, FORMULA_ROWS,
+                       distance->height) &&
+               inside;
     }
   }
   if (!(flags & FORMULA_WHOLE_ROWS)) {
     if (!(flags & FORMULA_FIXED_COLUMN)) {
-      inside =
-          move_by(&reference->column, distance->columns, FORMULA_COLUMNS) && inside;
+      inside = move_by(&reference->column, distance->columns, FORMULA_COLUMNS,
+                       distance->width) &&
+               inside;
     }
     if (!(flags & FORMULA_FIXED_LAST_COLUMN)) {
-      inside = move_by(&reference->last_column, distance->columns, FORMULA_COLUMNS) &&
+      inside = move_by(&reference->last_column, distance->columns, FORMULA_COLUMNS,
+                       distance->width) &&
                inside;
     }
   }
@@ -214,7 +223,13 @@ static Change relocate_reference(const void *state, const FormulaTree *tree,
 
 void formula_relocate(const FormulaTree *tree, int32_t rows, int32_t columns,
                       FormulaText *out) {
-  Distance distance = {rows, columns};
+  Distance distance = {rows, columns, 0, 0};
+  rewrite(tree, relocate_reference, &distance, out);
+}
+
+void formula_wrap(const FormulaTree *tree, int32_t rows, int32_t columns,
+                  int32_t height, int32_t width, FormulaText *out) {
+  Distance distance = {rows, columns, height, width};
   rewrite(tree, relocate_reference, &distance, out);
 }
 

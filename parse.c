@@ -783,6 +783,29 @@ FormulaTree *formula_parse(const char *text, size_t length) {
   return tree;
 }
 
+FormulaTree *formula_keep(const char *text, size_t length) {
+  if (length < 1 || length > FORMULA_TEXT_LIMIT || text[0] != '=') {
+    return NULL;
+  }
+  FormulaNode node;
+  FormulaToken token;
+  char none = 0;
+  Parser parser;
+  memset(&node, 0, sizeof node);
+  memset(&token, 0, sizeof token);
+  memset(&parser, 0, sizeof parser);
+  node.kind = NODE_ERROR;
+  node.error = FORMULA_ERROR_UNSUPPORTED;
+  node.first = node.next = -1;
+  parser.text = text;
+  parser.length = (uint32_t)length;
+  parser.strings = &none;
+  parser.tokens = &token;
+  parser.nodes = &node;
+  parser.node_count = 1;
+  return finish(&parser, 0);
+}
+
 bool formula_names_known(const FormulaTree *tree,
                          bool (*find)(void *state, const char *name, size_t length),
                          void *state) {

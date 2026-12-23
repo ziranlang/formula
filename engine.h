@@ -173,6 +173,9 @@ typedef struct {
  * frees the result with formula_tree_free. */
 FormulaTree *formula_parse(const char *text, size_t length);
 void formula_tree_free(FormulaTree *tree);
+/* Holds a formula of a file that formula_parse cannot read, such as one with columns of
+ * a table. Its value is #UNSUPPORTED! and its text stays as it is. */
+FormulaTree *formula_keep(const char *text, size_t length);
 /* Whether every name in the formula is a function or one that FIND knows. */
 bool formula_names_known(const FormulaTree *tree,
                          bool (*find)(void *state, const char *name, size_t length),
@@ -347,6 +350,10 @@ void formula_append(FormulaText *out, const char *text, size_t length);
  * become #REF!. */
 void formula_relocate(const FormulaTree *tree, int32_t rows, int32_t columns,
                       FormulaText *out);
+/* The same on a sheet of HEIGHT by WIDTH cells where what leaves one side comes back at
+ * the other. Conditional formats store their references so, counted from A1. */
+void formula_wrap(const FormulaTree *tree, int32_t rows, int32_t columns,
+                  int32_t height, int32_t width, FormulaText *out);
 
 /* Rows or columns inserted before START, or deleted from it when COUNT is
  * negative, on the sheet called NAME. */
