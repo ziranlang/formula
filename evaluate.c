@@ -221,6 +221,9 @@ static Value join(Context *context, Value left, Value right) {
     return is_error(left) ? left : right;
   }
   size_t length = (size_t)left.length + right.length;
+  if (length > FORMULA_RESULT_LIMIT) {
+    return value_error(FORMULA_ERROR_VALUE);
+  }
   char *text = formula_allocate(context->arena, length + 1);
   if (!text) {
     return value_error(FORMULA_ERROR_MEMORY);
@@ -702,6 +705,22 @@ void formula_precedents(Context *context, FormulaAreaVisit visit, void *state) {
       }
     }
   }
+}
+
+bool formula_only_areas(Context *context) {
+  const FormulaTree *tree = context->tree;
+  for (int32_t i = 0; i < tree->node_count; i++) {
+    const FormulaNode *node = &tree->nodes[i];
+    Context inner;
+    bool good = node->kind == NODE_REFERENCE ||
+                (node->kind == NODE_BINARY && node->mark == '~') ||
+                (node->kind == NODE_NAME && enter_name(context, node, &inner) &&
+                 formula_only_areas(&inner));
+    if (!good) {
+      return false;
+    }
+  }
+  return tree->node_count > 0;
 }
 
 const char *formula_result_format(const FormulaTree *tree) {

@@ -34,6 +34,13 @@ static inline double number_or(const Call *call, int index, double other) {
   return given(call, index) ? call->args[index].as.number : other;
 }
 
+/* A choice between a few whole numbers. Every other number gives one that is not among
+ * them. */
+static inline int choice_or(const Call *call, int index, int other) {
+  double value = number_or(call, index, other);
+  return value > -1000 && value < 1000 ? (int)value : value < 0 ? -1000 : 1000;
+}
+
 static inline bool logical_or(const Call *call, int index, bool other) {
   return given(call, index) ? call->args[index].as.logical : other;
 }

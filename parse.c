@@ -786,7 +786,7 @@ FormulaTree *formula_parse(const char *text, size_t length) {
 }
 
 FormulaTree *formula_keep(const char *text, size_t length) {
-  if (length < 1 || length > FORMULA_TEXT_LIMIT || text[0] != '=') {
+  if (length < 1 || length > INT32_MAX || text[0] != '=') {
     return NULL;
   }
   FormulaNode node;

@@ -15,6 +15,8 @@
 #define FORMULA_COLUMNS 16384
 /* Longest formula and deepest nesting that the reader accepts. */
 #define FORMULA_TEXT_LIMIT 65536
+/* The longest text a formula can give, in bytes. */
+#define FORMULA_RESULT_LIMIT 1048576
 #define FORMULA_DEPTH_LIMIT 200
 /* Most values one calculated array may hold. */
 #define FORMULA_MATRIX_LIMIT 16777216
@@ -257,6 +259,10 @@ FormulaValue formula_calculate(FormulaContext *context);
 /* Calls VISIT for each area the formula reads, following names. */
 typedef void (*FormulaAreaVisit)(void *state, const FormulaArea *area);
 void formula_precedents(FormulaContext *context, FormulaAreaVisit visit, void *state);
+
+/* Whether a formula is nothing but areas, so that formula_precedents tells all of it.
+ */
+bool formula_only_areas(FormulaContext *context);
 
 /* The number format of a result, such as a date from TODAY(), or "". */
 const char *formula_result_format(const FormulaTree *tree);

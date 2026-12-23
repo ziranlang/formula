@@ -358,13 +358,24 @@ static Value run_sumsq(Call *call) {
                        : value_number(sum_of(numbers.items, numbers.count));
 }
 
+/* A power of two brings the largest number near 1, so that no square overflows or gets
+ * lost and nothing is rounded before the sum. */
 static Value run_hypot(Call *call) {
   Numbers numbers = numbers_from(call, 0, call->count, false);
-  double result = 0;
-  for (int32_t i = 0; i < numbers.count; i++) {
-    result = hypot(result, numbers.items[i]);
+  double most = 0;
+  int power = 0;
+  if (numbers.error) {
+    return value_error(numbers.error);
   }
-  return numbers.error ? value_error(numbers.error) : value_number(result);
+  for (int32_t i = 0; i < numbers.count; i++) {
+    most = fmax(most, fabs(numbers.items[i]));
+  }
+  frexp(most, &power);
+  for (int32_t i = 0; i < numbers.count; i++) {
+    double scaled = ldexp(numbers.items[i], -power);
+    numbers.items[i] = scaled * scaled;
+  }
+  return value_number(ldexp(sqrt(sum_of(numbers.items, numbers.count)), power));
 }
 
 typedef enum { SQUARES_LESS, SQUARES_MORE, DISTANCES } PairTerm;

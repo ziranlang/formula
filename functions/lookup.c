@@ -189,8 +189,8 @@ static Value run_xmatch(Call *call) {
     return value_error(error ? error : FORMULA_ERROR_VALUE);
   }
   Line line = line_of(&view, view.columns > 1, 0);
-  int32_t found = search_line(&line, &wanted, (int)number_or(call, 2, 0),
-                              number_or(call, 3, 1) < 0);
+  int32_t found =
+      search_line(&line, &wanted, choice_or(call, 2, 0), number_or(call, 3, 1) < 0);
   return found < 0 ? value_error(FORMULA_ERROR_MISSING) : value_number(found + 1.0);
 }
 
@@ -207,8 +207,8 @@ static Value run_xlookup(Call *call) {
     return bad_value();
   }
   Line line = line_of(&view, across, 0);
-  int32_t found = search_line(&line, &wanted, (int)number_or(call, 4, 0),
-                              number_or(call, 5, 1) < 0);
+  int32_t found =
+      search_line(&line, &wanted, choice_or(call, 4, 0), number_or(call, 5, 1) < 0);
   if (found < 0) {
     return given(call, 3) ? call->args[3] : value_error(FORMULA_ERROR_MISSING);
   }
@@ -369,7 +369,7 @@ static void append_whole(FormulaText *out, double value) {
 
 static Value run_address(Call *call) {
   double row = floor(number_at(call, 0)), column = floor(number_at(call, 1));
-  int fixed = (int)number_or(call, 2, 1);
+  int fixed = choice_or(call, 2, 1);
   bool fixed_row = fixed == 1 || fixed == 2, fixed_column = fixed == 1 || fixed == 3;
   FormulaText out = {call->context->arena, NULL, 0, 0, false};
   if (!(row >= 1 && row <= FORMULA_ROWS && column >= 1 && column <= FORMULA_COLUMNS) ||

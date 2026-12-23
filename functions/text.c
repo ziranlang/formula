@@ -8,7 +8,7 @@
  * in B count the bytes of UTF-8. */
 
 /* More text than any cell needs. Keeps REPT from filling the memory. */
-enum { TEXT_LIMIT = 1048576 };
+enum { TEXT_LIMIT = FORMULA_RESULT_LIMIT };
 
 /* -------------------------------------------------------------------- characters */
 

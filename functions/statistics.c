@@ -497,12 +497,12 @@ static Value run_subtotal(Call *call) {
   const FormulaHost *host = call->context->host;
   double which = floor(number_at(call, 0));
   bool visible = which > 100;
-  int kind = (int)(visible ? which - 100 : which);
   Numbers numbers = {NULL, 0, 0, 0, call->context->arena, false};
   double filled = 0;
-  if (!(which >= 1 && which <= 111) || kind < 1 || kind > 11) {
+  if (!((which >= 1 && which <= 11) || (which >= 101 && which <= 111))) {
     return bad_number();
   }
+  int kind = (int)(visible ? which - 100 : which);
   for (int i = 1; i < call->count; i++) {
     if (call->args[i].kind != FORMULA_REFERENCE) {
       return bad_value();
@@ -584,34 +584,95 @@ static bool all_meet(const Conditions *all, int32_t row, int32_t column) {
   return true;
 }
 
-/* The numbers of a range at the places that meet every condition. */
-static Value matching(Call *call, const Value *source, const Conditions *all,
-                      Measure run) {
-  View view;
-  Numbers numbers = {NULL, 0, 0, 0, call->context->arena, false};
-  int32_t rows = all->views[0].rows, columns = all->views[0].columns;
-  int error = view_of(call->context, *source, &view);
-  if (error) {
-    return value_error(error);
+/* Goes to every place that meets all conditions, by row, until VISIT returns false. */
+typedef struct {
+  const Conditions *all;
+  FormulaVisit visit;
+  void *state;
+  /* The range whose filled cells lead the way, or -1. */
+  int leader;
+} Matches;
+
+static bool visit_match(void *state, int32_t row, int32_t column, const Value *value) {
+  const Matches *matches = state;
+  const Conditions *all = matches->all;
+  const View *view = &all->views[matches->leader];
+  row -= view->area.top;
+  column -= view->area.left;
+  return !meets(&all->conditions[matches->leader], value) ||
+         !all_meet(all, row, column) ||
+         matches->visit(matches->state, row, column, value);
+}
+
+static void each_match(Call *call, const Conditions *all, FormulaVisit visit,
+                       void *state) {
+  static const Value empty = {.kind = FORMULA_EMPTY};
+  const FormulaHost *host = call->context->host;
+  Matches matches = {all, visit, state, -1};
+  const View *first = &all->views[0];
+  for (int i = 0; host->each && i < all->count && matches.leader < 0; i++) {
+    /* Empty cells can't meet this condition, so nothing has to look at them. */
+    if (!all->views[i].matrix && !meets(&all->conditions[i], &empty)) {
+      matches.leader = i;
+    }
   }
-  for (int32_t row = 0; row < rows; row++) {
-    for (int32_t column = 0; column < columns; column++) {
-      if (!all_meet(all, row, column)) {
-        continue;
-      }
-      Value value = view_at(&view, row, column);
-      if (value.kind == FORMULA_ERROR) {
-        return value;
-      }
-      if (value.kind == FORMULA_NUMBER && !add_number(&numbers, value.as.number)) {
-        return value_error(FORMULA_ERROR_MEMORY);
+  if (matches.leader >= 0) {
+    Area area = all->views[matches.leader].area;
+    area.bottom = area.top + first->rows - 1;
+    area.right = area.left + first->columns - 1;
+    host->each(host->state, area.sheet, &area, visit_match, &matches);
+    return;
+  }
+  for (int32_t row = 0; row < first->rows; row++) {
+    for (int32_t column = 0; column < first->columns; column++) {
+      if (all_meet(all, row, column) && !visit(state, row, column, &empty)) {
+        return;
       }
     }
   }
-  if (numbers.count == 0 && run != measure_sum) {
-    return value_error(FORMULA_ERROR_DIVIDE);
+}
+
+typedef struct {
+  View view;
+  Numbers numbers;
+  int error;
+} Matching;
+
+static bool add_match(void *state, int32_t row, int32_t column, const Value *ignored) {
+  Matching *matching = state;
+  Value value = view_at(&matching->view, row, column);
+  (void)ignored;
+  if (value.kind == FORMULA_ERROR) {
+    matching->error = value.error;
+  } else if (value.kind == FORMULA_NUMBER &&
+             !add_number(&matching->numbers, value.as.number)) {
+    matching->error = FORMULA_ERROR_MEMORY;
   }
-  return run(&numbers);
+  return !matching->error;
+}
+
+static bool count_match(void *state, int32_t row, int32_t column, const Value *value) {
+  (void)row;
+  (void)column;
+  (void)value;
+  ++*(double *)state;
+  return true;
+}
+
+/* The numbers of a range at the places that meet every condition. */
+static Value matching(Call *call, const Value *source, const Conditions *all,
+                      Measure run) {
+  Matching found;
+  memset(&found, 0, sizeof found);
+  found.numbers.arena = call->context->arena;
+  found.error = view_of(call->context, *source, &found.view);
+  if (!found.error) {
+    each_match(call, all, add_match, &found);
+  }
+  if (!found.error && found.numbers.count == 0 && run != measure_sum) {
+    found.error = FORMULA_ERROR_DIVIDE;
+  }
+  return found.error ? value_error(found.error) : run(&found.numbers);
 }
 
 static Conditions *new_conditions(Call *call) {
@@ -625,11 +686,7 @@ static Value run_countifs(Call *call) {
   if (error) {
     return value_error(error);
   }
-  for (int32_t row = 0; row < all->views[0].rows; row++) {
-    for (int32_t column = 0; column < all->views[0].columns; column++) {
-      count += all_meet(all, row, column);
-    }
-  }
+  each_match(call, all, count_match, &count);
   return value_number(count);
 }
 
