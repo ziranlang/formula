@@ -28,6 +28,7 @@ def build(program: pathlib.Path) -> pathlib.Path:
     BUILD.mkdir(parents=True, exist_ok=True)
     compiler = os.environ.get("CC", "cc")
     headers = list(ROOT.glob("*.h")) + list((ROOT / "functions").glob("*.h"))
+    headers.append(ROOT.parent / "text" / "regex.h")
     headers.append(pathlib.Path(__file__))
     newest = max(header.stat().st_mtime for header in headers)
 

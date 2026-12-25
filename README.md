@@ -57,3 +57,35 @@ patterns and counts required and optional fractional positions in plain numeric
 masks. Callers supply the buffer and the precision limit. These headers need
 only C99 standard headers. Document storage, archive parsing, style lookup and
 file operations belong to their respective providers.
+
+## Regular expressions
+
+The three Excel functions use the portable `ziran/text` matcher already pinned
+by Formula. They accept a final case argument of `0` (sensitive, the default)
+or `1` (ASCII case folding).
+
+- `REGEXTEST(text, pattern, [case])` returns a logical value.
+- `REGEXEXTRACT(text, pattern, [mode], [case])` returns the first match as text
+  (`0`), a row of non-overlapping matches (`1`) or a row of captures from the
+  first match (`2`). Missing optional captures give empty text. No match or
+  no capture groups in mode `2` gives `#N/A`.
+- `REGEXREPLACE(text, pattern, replacement, [occurrence], [case])` replaces all
+  matches (`0`), counts from the start for positive integers and from the end
+  for negative integers. An absent occurrence leaves the input unchanged.
+  Use `$0` for the match, `$1` through `$31` for existing captures and `$$`
+  for a dollar sign. Empty matches advance one character, including one final
+  match at the end when the pattern permits it.
+
+This is a subset of Excel's PCRE2 syntax. It includes literals, anchors,
+classes, alternation, greedy and lazy repeats, captures, `(?:...)` and pattern
+backreferences `\1` through `\9`. Lookaround, named groups, inline flags and
+Unicode properties are unavailable. Matching operates on UTF-8 bytes, so dot,
+classes and quantifiers can behave differently on non-ASCII text. Matches and
+captures that split a character give `#VALUE!`.
+
+Invalid options, rejected patterns, nonexistent replacement groups during
+expansion and exceeded limits give `#VALUE!`. Each text argument and result
+is limited to 1 MiB. The matcher allows 31 captures, 128 classes, 2,048 nodes
+and 200,000 steps per starting position. A call allows 8,388,608 steps across
+searches and replacement expansion, including any second pass to fill a row
+or count from the end.

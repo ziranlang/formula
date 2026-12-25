@@ -2,11 +2,13 @@
 
 ## Unreleased
 
+- Test, extract and replace text with REGEXTEST, REGEXEXTRACT and REGEXREPLACE.
+
 - Recognize Excel compatibility prefixes and report unsupported NORM.DIST, T.TEST, LET, FILTER and AGGREGATE calls after edits.
 
 - Update arithmetic, text and aggregate formulas when rows or columns are deleted.
 
-- Calculate formulas with 278 functions through `formula/calculate`, in C99 after OpenFormula.
+- Calculate formulas with 281 functions through `formula/calculate`, in C99 after OpenFormula.
 - Read more typed dates and times and keep the way they were written as the number format.
 - Keep the text of formulas from files that cannot be read, with the value `#UNSUPPORTED!`.
 - Show `#UNSUPPORTED!` in every formula that depends on a function that is not ready, also inside `IFERROR`.

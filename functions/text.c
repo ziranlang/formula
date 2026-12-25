@@ -1,6 +1,7 @@
 #include "functions.h"
 
 #include "../../text/case.h"
+#include "../../text/regex.h"
 #include "../../text/unicode.h"
 #include "../../text/ziran_text.h"
 
@@ -922,6 +923,290 @@ static Value run_textsplit(Call *call) {
   return value_matrix(matrix);
 }
 
+/* Microsoft Support, Excel REGEXTEST, REGEXEXTRACT and REGEXREPLACE.
+ * Keep the original subject for anchors. Try one character boundary at a time
+ * so failed starts also count against the work budget. */
+typedef struct {
+  const Value *text;
+  ZxRegex *program;
+  ZxRegexMatch match;
+  size_t at;
+  int remaining;
+  FormulaError error;
+} RegexSearch;
+
+static FormulaError regex_error(ZxRegexError error) {
+  return error == ZX_REGEX_NO_MEMORY ? FORMULA_ERROR_MEMORY : FORMULA_ERROR_VALUE;
+}
+
+static bool regex_next(RegexSearch *search) {
+  const Value *text = search->text;
+  ZxRegexMatch *match = &search->match;
+  while (search->at <= text->length) {
+    int found = zx_regex_search(search->program, text->as.text, text->length,
+                                search->at, 1, 0, match);
+    search->remaining -= match->steps;
+    if (match->error || search->remaining < 0) {
+      search->error = regex_error(match->error);
+      return false;
+    }
+    if (found) {
+      /* The shared matcher works in bytes. Never return a partial character. */
+      for (int i = 0; i <= search->program->group_count; i++) {
+        int start = match->start[i], end = match->end[i];
+        if (start >= 0 &&
+            (end < start || whole_code(text, start, false) != (size_t)start ||
+             whole_code(text, end, false) != (size_t)end)) {
+          search->error = FORMULA_ERROR_VALUE;
+          return false;
+        }
+      }
+      if (match->end[0] > match->start[0]) {
+        search->at = match->end[0];
+        return true;
+      }
+    }
+    if (search->at == text->length) {
+      search->at++;
+    } else {
+      next_code(text->as.text, text->length, &search->at);
+    }
+    if (found) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static Value regex_group(const RegexSearch *search, int group) {
+  int start = search->match.start[group];
+  return start < 0 ? value_text("", 0)
+                   : slice(search->text, start, search->match.end[group]);
+}
+
+/* Count first for exact array allocation and occurrences relative to the end. */
+static int regex_count(RegexSearch *search) {
+  int count = 0;
+  while (regex_next(search)) {
+    count++;
+  }
+  search->at = 0;
+  return count;
+}
+
+static Value regex_extract(Call *call, RegexSearch *search) {
+  double mode = number_or(call, 2, 0);
+  if (mode != 0 && mode != 1 && mode != 2) {
+    return bad_value();
+  }
+  int count = 0;
+  if (mode == 1) {
+    count = regex_count(search);
+  } else if (regex_next(search)) {
+    if (mode == 0) {
+      return regex_group(search, 0);
+    }
+    count = search->program->group_count;
+  }
+  if (search->error) {
+    return value_error(search->error);
+  }
+  if (!count) {
+    return value_error(FORMULA_ERROR_MISSING);
+  }
+  Matrix *result = formula_matrix(call->context->arena, 1, count);
+  if (!result) {
+    return value_error(FORMULA_ERROR_MEMORY);
+  }
+  for (int i = 0; i < count; i++) {
+    if (mode == 1 && !regex_next(search)) {
+      return value_error(search->error);
+    }
+    result->values[i] = regex_group(search, mode == 1 ? 0 : i + 1);
+  }
+  return value_matrix(result);
+}
+
+static bool regex_expand(FormulaText *out, RegexSearch *search,
+                         const Value *replacement) {
+  const char *s = replacement->as.text;
+  size_t length = replacement->length;
+  for (size_t at = 0; at < length;) {
+    if (--search->remaining < 0 || out->length > TEXT_LIMIT || out->failed) {
+      return false;
+    }
+    if (s[at] != '$' || at + 1 == length) {
+      size_t start = at++;
+      while (at < length && s[at] != '$') {
+        at++;
+      }
+      formula_append(out, s + start, at - start);
+    } else if (s[at + 1] == '$') {
+      formula_append(out, "$", 1);
+      at += 2;
+    } else if (s[at + 1] >= '0' && s[at + 1] <= '9') {
+      int group = 0;
+      at++;
+      while (at < length && s[at] >= '0' && s[at] <= '9') {
+        group = group * 10 + s[at++] - '0';
+        if (group > search->program->group_count || --search->remaining < 0) {
+          return false;
+        }
+      }
+      append_value(out, regex_group(search, group));
+    } else {
+      formula_append(out, s + at++, 1);
+    }
+  }
+  return out->length <= TEXT_LIMIT && !out->failed;
+}
+
+static Value regex_replace(Call *call, RegexSearch *search) {
+  double occurrence = number_or(call, 3, 0);
+  if (occurrence != truncate(occurrence)) {
+    return bad_value();
+  }
+  if (occurrence < 0) {
+    occurrence += regex_count(search) + 1;
+    if (search->error) {
+      return value_error(search->error);
+    }
+    if (occurrence <= 0) {
+      return *search->text;
+    }
+  }
+  FormulaText out = new_text(call);
+  size_t copied = 0;
+  int index = 0;
+  while (regex_next(search)) {
+    index++;
+    if (occurrence && index != occurrence) {
+      continue;
+    }
+    append_value(&out, slice(search->text, copied, search->match.start[0]));
+    if (!regex_expand(&out, search, &call->args[2])) {
+      return out.failed ? value_error(FORMULA_ERROR_MEMORY) : bad_value();
+    }
+    copied = search->match.end[0];
+    if (occurrence) {
+      break;
+    }
+  }
+  if (search->error) {
+    return value_error(search->error);
+  }
+  append_value(&out, slice(search->text, copied, search->text->length));
+  return finish_text(&out);
+}
+
+/* The byte matcher accepts stray quantifiers and unknown escapes as literals.
+ * Reject those here so a malformed Excel pattern cannot silently edit text. */
+static bool regex_syntax(const Value *pattern) {
+  ZxRegexParser parser = {0};
+  parser.pat = pattern->as.text;
+  parser.len = pattern->length;
+  bool atom = false, in_class = false;
+  size_t first = 0;
+  while (parser.pos < parser.len) {
+    char c = parser.pat[parser.pos];
+    if (c == '\\') {
+      if (++parser.pos == parser.len) {
+        return false;
+      }
+      char escape = parser.pat[parser.pos++];
+      if (((escape >= 'A' && escape <= 'Z') || (escape >= 'a' && escape <= 'z')) &&
+          !strchr(in_class ? "dDwWsSnrtfvax" : "dDwWsSnrtfvaxAZbB", escape)) {
+        return false;
+      }
+      atom = !escape || !strchr("AZbB", escape);
+    } else if (in_class) {
+      if (c == ']' && parser.pos > first) {
+        in_class = false;
+        atom = true;
+      }
+      parser.pos++;
+    } else if (c == '[') {
+      in_class = true;
+      first = ++parser.pos;
+      if (first < parser.len && parser.pat[first] == '^') {
+        first++;
+      }
+    } else if (c == '(') {
+      atom = false;
+      parser.pos++;
+      if (parser.pos < parser.len && parser.pat[parser.pos] == '?') {
+        parser.pos++;
+        if (parser.pos == parser.len || parser.pat[parser.pos++] != ':') {
+          return false;
+        }
+      }
+    } else {
+      int min, max;
+      if (zx_regex_repeat_bounds(&parser, &min, &max)) {
+        if (!atom) {
+          return false;
+        }
+        if (parser.pos < parser.len && parser.pat[parser.pos] == '?') {
+          parser.pos++;
+        }
+        atom = false;
+      } else {
+        atom = c != '|' && c != '^' && c != '$';
+        parser.pos++;
+      }
+    }
+  }
+  return !in_class;
+}
+
+static Value regex_run(Call *call, int case_index) {
+  double fold = number_or(call, case_index, 0);
+  const Value *pattern = &call->args[1];
+  if ((fold != 0 && fold != 1) || call->args[0].length > TEXT_LIMIT ||
+      pattern->length > TEXT_LIMIT || !regex_syntax(pattern) ||
+      (case_index == 4 && call->args[2].length > TEXT_LIMIT)) {
+    return bad_value();
+  }
+  RegexSearch search = {0};
+  search.text = &call->args[0];
+  search.remaining = 8 * TEXT_LIMIT;
+  ZxRegexError error;
+  search.program = zx_regex_compile(pattern->as.text, pattern->length,
+                                    fold ? ZX_REGEX_IGNORECASE : 0, &error);
+  if (!search.program) {
+    return value_error(regex_error(error));
+  }
+  for (int i = 0; i < search.program->node_count; i++) {
+    const ZxRegexNode *node = &search.program->nodes[i];
+    if (node->op == ZX_REGEX_OP_BACKREF && node->group > search.program->group_count) {
+      zx_regex_free(search.program);
+      return bad_value();
+    }
+  }
+  Value result;
+  if (case_index == 2) {
+    bool found = regex_next(&search);
+    result = search.error ? value_error(search.error) : value_logical(found);
+  } else {
+    result =
+        case_index == 3 ? regex_extract(call, &search) : regex_replace(call, &search);
+  }
+  zx_regex_free(search.program);
+  return result;
+}
+
+static Value run_regextest(Call *call) {
+  return regex_run(call, 2);
+}
+
+static Value run_regexextract(Call *call) {
+  return regex_run(call, 3);
+}
+
+static Value run_regexreplace(Call *call) {
+  return regex_run(call, 4);
+}
+
 /* ----------------------------------------------------------------------------- web */
 
 static Value run_encodeurl(Call *call) {
@@ -968,6 +1253,9 @@ const FormulaFunction formula_text_functions[] = {
     {"MIDB", "snn", run_midb, NULL, false},
     {"NUMBERVALUE", "s|ss", run_numbervalue, NULL, false},
     {"PROPER", "s", run_proper, NULL, false},
+    {"REGEXEXTRACT", "ss|nn", run_regexextract, NULL, false},
+    {"REGEXREPLACE", "sss|nn", run_regexreplace, NULL, false},
+    {"REGEXTEST", "ss|n", run_regextest, NULL, false},
     {"REPLACE", "snns", run_replace, NULL, false},
     {"REPLACEB", "snns", run_replaceb, NULL, false},
     {"REPT", "sn", run_rept, NULL, false},
