@@ -59,8 +59,19 @@ const FormulaFunction *formula_function(const char *name, size_t length) {
   for (size_t i = 0; i < length; i++) {
     upper[i] = name[i] >= 'a' && name[i] <= 'z' ? (char)(name[i] - 32) : name[i];
   }
-  for (unsigned slot = slot_of(upper, length); slots[slot]; slot = (slot + 1) % SLOTS) {
-    if (same_name(slots[slot], upper, length)) {
+  /* Excel adds compatibility prefixes to stored formulas. Keep the source
+   * spelling for rewrites and look up only the function name. */
+  const char *key = upper;
+  if (length >= 6 && memcmp(key, "_XLFN.", 6) == 0) {
+    key += 6;
+    length -= 6;
+  }
+  if (length >= 6 && memcmp(key, "_XLWS.", 6) == 0) {
+    key += 6;
+    length -= 6;
+  }
+  for (unsigned slot = slot_of(key, length); slots[slot]; slot = (slot + 1) % SLOTS) {
+    if (same_name(slots[slot], key, length)) {
       return slots[slot];
     }
   }

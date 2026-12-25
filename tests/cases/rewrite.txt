@@ -50,3 +50,4 @@ rename Data - =Data!A1+B1	=#REF!+B1
 keep =Table1[Price]*2	=Table1[Price]*2
 keep =SUM(A1:A2	=SUM(A1:A2
 keep =	=
+move 1 0 =_xlfn._xlws.FILTER(A1:A3,A1:A3>1)	=_xlfn._xlws.FILTER(A2:A4,A2:A4>1)

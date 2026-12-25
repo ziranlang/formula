@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recognize Excel compatibility prefixes and report unsupported NORM.DIST, T.TEST, LET, FILTER and AGGREGATE calls after edits.
+
 - Update arithmetic, text and aggregate formulas when rows or columns are deleted.
 
 - Calculate formulas with 278 functions through `formula/calculate`, in C99 after OpenFormula.
