@@ -610,6 +610,7 @@ static bool enter_name(const Context *context, const FormulaNode *node,
     return false;
   }
   *inner = *context;
+  inner->bindings = NULL;
   inner->tree = tree;
   inner->sheet = home < 0 ? context->sheet : home;
   inner->row_shift = context->row - row;
@@ -654,6 +655,15 @@ Value formula_evaluate(Context *context, int32_t index) {
     return error ? value_error(error) : formula_reference_area(context, area);
   }
   case NODE_NAME: {
+    if (node->sheet < 0) {
+      for (const Binding *b = context->bindings; b; b = b->previous) {
+        if (!formula_compare_text(b->name, b->length,
+                                  context->tree->strings + node->as.text.start,
+                                  node->as.text.length)) {
+          return b->value;
+        }
+      }
+    }
     Context inner;
     return enter_name(context, node, &inner)
                ? formula_evaluate(&inner, inner.tree->root)

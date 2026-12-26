@@ -227,6 +227,42 @@ static Value run_false(Call *call) {
   return value_logical(false);
 }
 
+/* Microsoft Excel LET. Each initializer sees the preceding bindings only. */
+static Value run_let(Call *call) {
+  if (call->count > 253 || !(call->count & 1)) {
+    return bad_value();
+  }
+  Context local = *call->context;
+  local.array = true;
+  for (int i = 0; i < call->count - 1; i += 2) {
+    const FormulaNode *node = &local.tree->nodes[call->nodes[i]];
+    if (node->kind != NODE_NAME || node->sheet >= 0) {
+      return bad_value();
+    }
+    const char *name = local.tree->strings + node->as.text.start;
+    uint32_t length = node->as.text.length;
+    if (length == 1 && (*name == 'c' || *name == 'C' || *name == 'r' || *name == 'R')) {
+      return bad_value();
+    }
+    for (const Binding *b = local.bindings; b != call->context->bindings;
+         b = b->previous) {
+      if (!formula_compare_text(name, length, b->name, b->length)) {
+        return bad_value();
+      }
+    }
+    Binding *binding = formula_allocate(local.arena, sizeof *binding);
+    if (!binding) {
+      return value_error(FORMULA_ERROR_MEMORY);
+    }
+    binding->name = name;
+    binding->length = length;
+    binding->previous = local.bindings;
+    binding->value = formula_evaluate(&local, call->nodes[i + 1]);
+    local.bindings = binding;
+  }
+  return formula_evaluate(&local, call->nodes[call->count - 1]);
+}
+
 const FormulaFunction formula_logic_functions[] = {
     {"AND", "*r", run_and, NULL, false},
     {"CHOOSE", "nl*l", run_choose, NULL, false},
@@ -235,6 +271,7 @@ const FormulaFunction formula_logic_functions[] = {
     {"IFERROR", "ll", run_iferror, NULL, false},
     {"IFNA", "ll", run_ifna, NULL, false},
     {"IFS", "ll*l", run_ifs, NULL, false},
+    {"LET", "lll*l", run_let, NULL, false},
     {"NOT", "b", run_not, NULL, false},
     {"OR", "*r", run_or, NULL, false},
     {"SWITCH", "vll*l", run_switch, NULL, false},

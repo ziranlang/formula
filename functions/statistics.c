@@ -208,9 +208,8 @@ MEASURE(run_geomean, false, measure_geomean)
 MEASURE(run_harmean, false, measure_harmean)
 
 /* How often each number comes, for the ones that come most often. */
-static Value modes(Call *call, bool several) {
-  Numbers numbers = numbers_from(call, 0, call->count, false);
-  FormulaArena *arena = call->context->arena;
+static Value modes(Numbers numbers, bool several) {
+  FormulaArena *arena = numbers.arena;
   if (numbers.error) {
     return value_error(numbers.error);
   }
@@ -261,11 +260,11 @@ static Value modes(Call *call, bool several) {
 }
 
 static Value run_mode(Call *call) {
-  return modes(call, false);
+  return modes(numbers_from(call, 0, call->count, false), false);
 }
 
 static Value run_mode_mult(Call *call) {
-  return modes(call, true);
+  return modes(numbers_from(call, 0, call->count, false), true);
 }
 
 /* ------------------------------------------------------------------------- order */
@@ -492,23 +491,31 @@ static Value total_of(int kind, const Numbers *numbers) {
   return kind == 2 ? value_number(numbers->count) : measures[kind - 1](numbers);
 }
 
-/* Leaves out other subtotals, and hidden rows from 101 on. */
-static Value run_subtotal(Call *call) {
+/* Excel AGGREGATE options (Microsoft Support). SUBTOTAL uses the same
+ * reference scan with implicit options 0 or 1. */
+static Value aggregate(Call *call, int kind, int options, int first) {
   const FormulaHost *host = call->context->host;
-  double which = floor(number_at(call, 0));
-  bool visible = which > 100;
   Numbers numbers = {NULL, 0, 0, 0, call->context->arena, false};
   double filled = 0;
-  if (!((which >= 1 && which <= 11) || (which >= 101 && which <= 111))) {
-    return bad_number();
+  int end = kind >= 14 ? 3 : call->count;
+  if (kind >= 14 && (call->count != 4 || !given(call, 3))) {
+    return bad_value();
   }
-  int kind = (int)(visible ? which - 100 : which);
-  for (int i = 1; i < call->count; i++) {
-    if (call->args[i].kind != FORMULA_REFERENCE) {
+  for (int i = first; i < end; i++) {
+    Value input = call->args[i];
+    if (first == 1 && input.kind != FORMULA_REFERENCE) {
       return bad_value();
     }
+    if (first == 2) {
+      Context wide = *call->context;
+      wide.array = true;
+      input = formula_evaluate(&wide, call->nodes[i]);
+      if (is_error(input) && (options & 2)) {
+        continue;
+      }
+    }
     View view;
-    int error = view_of(call->context, call->args[i], &view);
+    int error = view_of(call->context, input, &view);
     if (error) {
       return value_error(error);
     }
@@ -520,10 +527,13 @@ static Value run_subtotal(Call *call) {
           continue;
         }
         memset(&info, 0, sizeof info);
-        if (host->describe &&
+        if (!view.matrix && host->describe &&
             host->describe(host->state, view.area.sheet, view.area.top + row,
                            view.area.left + column, &info) &&
-            (info.subtotal || (visible && info.hidden_row))) {
+            ((options < 4 && info.subtotal) || ((options & 1) && info.hidden_row))) {
+          continue;
+        }
+        if ((options & 2) && is_error(value)) {
           continue;
         }
         filled++;
@@ -536,7 +546,53 @@ static Value run_subtotal(Call *call) {
       }
     }
   }
-  return kind == 3 ? value_number(filled) : total_of(kind, &numbers);
+  if (kind <= 11) {
+    return kind == 3 ? value_number(filled) : total_of(kind, &numbers);
+  }
+  if (kind == 12) {
+    return measure_median(&numbers);
+  }
+  if (kind == 13) {
+    return modes(numbers, false);
+  }
+  Value k = formula_to_number(
+      call->context,
+      formula_scalar(call->context, formula_evaluate(call->context, call->nodes[3])));
+  if (is_error(k)) {
+    return k;
+  }
+  if (!numbers.count) {
+    return bad_number();
+  }
+  sort_numbers(numbers.items, numbers.count);
+  double part = k.as.number;
+  if (kind <= 15) {
+    return between(&numbers, kind == 14 ? numbers.count - ceil(part) : ceil(part) - 1);
+  }
+  if (kind == 17 || kind == 19) {
+    part = truncate(part) / 4;
+  }
+  if (!(part >= 0 && part <= 1)) {
+    return bad_number();
+  }
+  return between(&numbers, kind >= 18 ? part * (numbers.count + 1.0) - 1
+                                      : part * (numbers.count - 1.0));
+}
+
+static Value run_subtotal(Call *call) {
+  double which = floor(number_at(call, 0));
+  if (which >= 101 && which <= 111) {
+    return aggregate(call, (int)which - 100, 1, 1);
+  }
+  return which >= 1 && which <= 11 ? aggregate(call, (int)which, 0, 1) : bad_number();
+}
+
+static Value run_aggregate(Call *call) {
+  double kind = truncate(number_at(call, 0)), options = truncate(number_at(call, 1));
+  if (!(kind >= 1 && kind <= 19 && options >= 0 && options <= 7)) {
+    return bad_value();
+  }
+  return aggregate(call, (int)kind, (int)options, 2);
 }
 
 /* -------------------------------------------------------------- with conditions */
@@ -928,6 +984,7 @@ static Value run_ttest(Call *call) {
 }
 
 const FormulaFunction formula_statistics_functions[] = {
+    {"AGGREGATE", "nnl*l", run_aggregate, NULL, false},
     {"AVEDEV", "*r", run_avedev, NULL, false},
     {"AVERAGE", "*r", run_average, NULL, false},
     {"AVERAGEA", "*r", run_averagea, NULL, false},

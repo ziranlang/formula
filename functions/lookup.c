@@ -630,6 +630,54 @@ static Value run_unique(Call *call) {
   return value_matrix(result);
 }
 
+/* Microsoft Excel FILTER. A vertical include vector selects rows. */
+static Value run_filter(Call *call) {
+  View source, mask;
+  int error = view_of(call->context, call->args[0], &source);
+  if (!error) {
+    error = view_of(call->context, call->args[1], &mask);
+  }
+  if (error) {
+    return value_error(error);
+  }
+  bool rows = mask.columns == 1 && mask.rows == source.rows;
+  if (!rows && !(mask.rows == 1 && mask.columns == source.columns)) {
+    return bad_value();
+  }
+  int32_t size = rows ? mask.rows : mask.columns, count = 0;
+  FormulaArena *arena = call->context->arena;
+  int32_t *indices = formula_allocate(arena, (size_t)size * sizeof *indices);
+  if (!indices) {
+    return value_error(FORMULA_ERROR_MEMORY);
+  }
+  for (int32_t i = 0; i < size; i++) {
+    Value test = formula_to_logical(view_at(&mask, rows ? i : 0, rows ? 0 : i));
+    if (is_error(test)) {
+      return test;
+    }
+    if (test.as.logical) {
+      indices[count++] = i;
+    }
+  }
+  if (!count) {
+    return given(call, 2) ? formula_evaluate(call->context, call->nodes[2])
+                          : value_error(FORMULA_ERROR_CALC);
+  }
+  Matrix *result =
+      formula_matrix(arena, rows ? count : source.rows, rows ? source.columns : count);
+  if (!result) {
+    return value_error(FORMULA_ERROR_MEMORY);
+  }
+  Value *out = result->values;
+  for (int32_t row = 0; row < result->rows; row++) {
+    for (int32_t column = 0; column < result->columns; column++) {
+      *out++ = sought(
+          view_at(&source, rows ? indices[row] : row, rows ? column : indices[column]));
+    }
+  }
+  return value_matrix(result);
+}
+
 static Value run_simtable(Call *call) {
   return call->args[0];
 }
@@ -640,6 +688,7 @@ const FormulaFunction formula_lookup_functions[] = {
     {"COLUMN", "|r", run_column, NULL, false},
     {"COLUMNNUMBER", "s", run_columnnumber, NULL, false},
     {"COLUMNS", "r", run_columns, NULL, false},
+    {"FILTER", "mm|l", run_filter, NULL, false},
     {"FLIP", "m|b", run_flip, NULL, false},
     {"HLOOKUP", "vmn|bb", run_hlookup, NULL, false},
     {"INDEX", "m|nnn", run_index, NULL, false},

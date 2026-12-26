@@ -50,6 +50,7 @@ typedef enum {
   /* A formula that depends on its own result without settling on one. */
   FORMULA_ERROR_CIRCULAR,
   FORMULA_ERROR_MEMORY,
+  FORMULA_ERROR_CALC,
   FORMULA_ERROR_COUNT
 } FormulaError;
 
@@ -251,6 +252,7 @@ typedef struct FormulaContext {
   bool array;
   bool from_1904;
   int depth;
+  const struct FormulaBinding *bindings;
 } FormulaContext;
 
 /* The result as one value, or a matrix in array mode. What depends on a function

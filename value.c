@@ -77,8 +77,8 @@ void formula_arena_free(FormulaArena *arena) {
 /* ------------------------------------------------------------------- errors */
 
 static const char *const error_texts[FORMULA_ERROR_COUNT] = {
-    "",      "#NULL!", "#DIV/0!",       "#VALUE!",    "#REF!",   "#NAME?",
-    "#NUM!", "#N/A",   "#UNSUPPORTED!", "#CIRCULAR!", "#MEMORY!"};
+    "",      "#NULL!", "#DIV/0!",       "#VALUE!",    "#REF!",    "#NAME?",
+    "#NUM!", "#N/A",   "#UNSUPPORTED!", "#CIRCULAR!", "#MEMORY!", "#CALC!"};
 
 const char *formula_error_text(FormulaError error) {
   return (unsigned)error < FORMULA_ERROR_COUNT ? error_texts[error] : "#VALUE!";

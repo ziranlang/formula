@@ -16,6 +16,13 @@ typedef FormulaAreas Areas;
 typedef FormulaCall Call;
 typedef FormulaContext Context;
 
+typedef struct FormulaBinding {
+  const struct FormulaBinding *previous;
+  const char *name;
+  uint32_t length;
+  Value value;
+} Binding;
+
 typedef enum {
   NODE_NUMBER,
   NODE_TEXT,
