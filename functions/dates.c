@@ -569,7 +569,186 @@ static Value run_date2julian(Call *call) {
   return value_number(even_days(call, number_at(call, 0)) - epoch(call) + 2440588);
 }
 
+/* Gregorian computus, Meeus, Astronomical Algorithms, chapter 8. */
+static Value easter_day(Call *call) {
+  double input = truncate(number_at(call, 0));
+  if (input < 1583 || input > 9999) {
+    return bad_number();
+  }
+  int year = (int)input, a = year % 19, b = year / 100, c = year % 100;
+  int f = (b + 8) / 25, g = (b - f + 1) / 3;
+  int h = (19 * a + b - b / 4 - g + 15) % 30,
+      l = (32 + 2 * (b % 4) + 2 * (c / 4) - h - c % 4) % 7;
+  int m = (a + 11 * h + 22 * l) / 451, date = h + l - 7 * m + 114;
+  const char *name = call->function->name;
+  int offset = !strcmp(name, "GOODFRIDAY")          ? -2
+               : !strcmp(name, "ASHWEDNESDAY")      ? -46
+               : !strcmp(name, "ASCENSIONTHURSDAY") ? 39
+               : !strcmp(name, "PENTECOSTSUNDAY")   ? 49
+                                                    : 0;
+  return value_number(serial_of(call, year, date / 31, date % 31 + 1) + offset);
+}
+
+/* Dershowitz and Reingold, Calendrical Calculations, arithmetic Hebrew
+ * calendar. Count lunar months and postpone the new year where required. */
+static int elapsed_days(int year) {
+  int months = (235 * year - 234) / 19;
+  int64_t parts = 12084 + 13753LL * months;
+  int days = 29 * months + (int)(parts / 25920);
+  return days + (3 * (days + 1) % 7 < 3);
+}
+
+static int new_year(int year) {
+  int days = elapsed_days(year);
+  return days + (elapsed_days(year + 1) - days == 356   ? 2
+                 : days - elapsed_days(year - 1) == 382 ? 1
+                                                        : 0);
+}
+
+static void hebrew_digits(FormulaText *out, int n, bool year) {
+  static const char *const letters[] = {"",  "א", "ב", "ג", "ד", "ה", "ו", "ז",
+                                        "ח", "ט", "י", "כ", "ל", "מ", "נ", "ס",
+                                        "ע", "פ", "צ", "ק", "ר", "ש", "ת"};
+  int digits[8], count = 0;
+  if (year && n >= 1000) {
+    formula_append(out, letters[n / 1000], 2);
+    n %= 1000;
+  }
+  while (n >= 400) {
+    digits[count++] = 22;
+    n -= 400;
+  }
+  if (n >= 100) {
+    digits[count++] = 18 + n / 100;
+    n %= 100;
+  }
+  if (n == 15 || n == 16) {
+    digits[count++] = 9;
+    n -= 9;
+  }
+  if (n >= 10) {
+    digits[count++] = 9 + n / 10;
+    n %= 10;
+  }
+  if (n) {
+    digits[count++] = n;
+  }
+  for (int i = 0; i < count; i++) {
+    if (i && i == count - 1) {
+      formula_append(out, "״", 2);
+    }
+    formula_append(out, letters[digits[i]], 2);
+  }
+  if (count == 1) {
+    formula_append(out, "׳", 2);
+  }
+}
+
+static Value hebrew_date(Call *call) {
+  const char *name = call->function->name;
+  FormulaDate date = {0};
+  if (name[0] == 'D') {
+    if (!date_at(call, 0, &date)) {
+      return bad_value();
+    }
+  } else {
+    if (!given(call, 0) || !given(call, 1) || !given(call, 2)) {
+      if (!call->context->host->now ||
+          !formula_date(current_moment(call), call->context->from_1904, &date)) {
+        return value_error(FORMULA_ERROR_MISSING);
+      }
+    }
+    double year = truncate(number_or(call, 0, date.year)),
+           month = truncate(number_or(call, 1, date.month)),
+           day = truncate(number_or(call, 2, date.day));
+    if (year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) {
+      return bad_value();
+    }
+    date = (FormulaDate){(int)year, (int)month, (int)day};
+  }
+  int days = (int)ziran_days_from_civil(date.year, date.month, date.day);
+  if (!strcmp(name, "HDATE_JULIAN")) {
+    return value_number(days + 2440588);
+  }
+  /* 1 Tishri 5785 was 3 October 2024. */
+  int target = days - (int)ziran_days_from_civil(2024, 10, 3) + new_year(5785);
+  int year = date.year + 3760;
+  while (new_year(year) > target) {
+    year--;
+  }
+  while (new_year(year + 1) <= target) {
+    year++;
+  }
+  int length = new_year(year + 1) - new_year(year), day = target - new_year(year) + 1;
+  int months[] = {30,
+                  29 + (length % 10 == 5),
+                  30 - (length % 10 == 3),
+                  29,
+                  30,
+                  29,
+                  30,
+                  29,
+                  30,
+                  29,
+                  30,
+                  29,
+                  30,
+                  29};
+  int month = 0;
+  while (day > months[month]) {
+    day -= months[month];
+    month = month == 4 && length > 360 ? 12 : month == 13 ? 6 : month + 1;
+  }
+  if (!strcmp(name, "HDATE_MONTH")) {
+    return value_number(month);
+  }
+  if (!strcmp(name, "HDATE_DAY")) {
+    return value_number(day);
+  }
+  if (!strcmp(name, "HDATE_YEAR")) {
+    return value_number(year);
+  }
+  /* Month spellings and Adar numbering checked against installed Gnumeric. */
+  static const char *const english[] = {
+      "Tishri", "Heshwan", "Kislev", "Tebet", "Shebat", "Adar",   "Nisan",
+      "Iyar",   "Sivan",   "Tammuz", "Ab",    "Elul",   "Adar I", "Adar II"};
+  static const char *const hebrew[] = {"תִּשְׁרֵי", "חֶשְׁוׇן", "כִּסְלֵו",   "טֵבֵת",   "שְׁבׇט",
+                                       "אַדׇר",  "נִיסׇן", "אִיׇיר",   "סִיוׇן",  "תׇּמוּז",
+                                       "אָב",   "אֱלוּל", "אַדׇר א׳", "אַדׇר ב׳"};
+  FormulaText out = {0};
+  out.arena = call->context->arena;
+  if (strstr(name, "_HEB")) {
+    hebrew_digits(&out, day, false);
+    formula_append(&out, " בְּ", strlen(" בְּ"));
+    formula_append(&out, hebrew[month], strlen(hebrew[month]));
+    formula_append(&out, " ", 1);
+    hebrew_digits(&out, year, true);
+  } else {
+    char buf[FORMULA_NUMBER_TEXT];
+    formula_append(&out, buf, formula_number_text(day, buf));
+    formula_append(&out, " ", 1);
+    formula_append(&out, english[month], strlen(english[month]));
+    formula_append(&out, " ", 1);
+    formula_append(&out, buf, formula_number_text(year, buf));
+  }
+  return out.failed ? value_error(FORMULA_ERROR_MEMORY)
+                    : value_text(out.text, out.length);
+}
+
 const FormulaFunction formula_date_functions[] = {
+    {"EASTERSUNDAY", "n", easter_day, DATE_FORMAT, false},
+    {"GOODFRIDAY", "n", easter_day, DATE_FORMAT, false},
+    {"ASHWEDNESDAY", "n", easter_day, DATE_FORMAT, false},
+    {"ASCENSIONTHURSDAY", "n", easter_day, DATE_FORMAT, false},
+    {"PENTECOSTSUNDAY", "n", easter_day, DATE_FORMAT, false},
+    {"HDATE", "|nnn", hebrew_date, NULL, true},
+    {"HDATE_DAY", "|nnn", hebrew_date, NULL, true},
+    {"HDATE_YEAR", "|nnn", hebrew_date, NULL, true},
+    {"HDATE_MONTH", "|nnn", hebrew_date, NULL, true},
+    {"HDATE_JULIAN", "|nnn", hebrew_date, NULL, true},
+    {"HDATE_HEB", "|nnn", hebrew_date, NULL, true},
+    {"DATE2HDATE", "n", hebrew_date, NULL, false},
+    {"DATE2HDATE_HEB", "n", hebrew_date, NULL, false},
     {"DATE", "nnn", run_date, DATE_FORMAT, false},
     {"DATE2JULIAN", "n", run_date2julian, NULL, false},
     {"DATE2UNIX", "n", run_date2unix, NULL, false},

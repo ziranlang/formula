@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Evaluate R probability functions and additional continuous and discrete distributions.
+- Calculate Gregorian Easter holidays and Hebrew calendar dates.
 - Calculate complex arithmetic and trigonometric functions with i or j.
 - Filter records by criteria for database counts, lookups and summaries.
 - Calculate matrix products, inverses, determinants and fitted linear and exponential models.
