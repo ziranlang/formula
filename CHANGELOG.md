@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Calculate Bessel and complex gamma functions, option prices and random samples.
 - Calculate integer sequences, divisor functions, prime counts and floating-point properties.
 - Calculate bond prices, yields, coupon schedules, treasury bills and depreciation.
 - Evaluate R probability functions and additional continuous and discrete distributions.

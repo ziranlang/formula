@@ -2,6 +2,7 @@
 
 #include "../../math/decimal.h"
 #include <complex.h>
+#include <float.h>
 
 /* OpenFormula 1.3 part 4, COMPLEX and IM functions. Read decimal coefficients
  * directly so dates, percentages and other cell formats cannot match. */
@@ -248,6 +249,151 @@ static Value component(Call *call) {
   return isfinite(magnitude) ? value_number(magnitude) : bad_number();
 }
 
+static bool gamma_pole(double complex z) {
+  return cimag(z) == 0 && creal(z) <= 0 && trunc(creal(z)) == creal(z);
+}
+
+/* DLMF 5.5 and 5.11. Shift into the right half-plane for Stirling's
+ * expansion. Reflection keeps the number of shifts bounded. */
+static double complex complex_log_gamma(double complex z) {
+  if (cimag(z) == 0 && creal(z) > 0) {
+    return log_gamma(creal(z));
+  }
+  double pi = acos(-1.0);
+  if (creal(z) < 0.5) {
+    double complex w = pi * (fmod(creal(z), 2) + I * cimag(z));
+    return log(pi) - clog(csin(w)) - complex_log_gamma(1 - z);
+  }
+  double complex shift = 0;
+  while (creal(z) < 12) {
+    shift += clog(z);
+    z += 1;
+  }
+  double complex u = 1 / (z * z);
+  double complex series = 1.0 / 1188 - u * (691.0 / 360360 - u / 156);
+  series = 1.0 / 1260 - u * (1.0 / 1680 - u * series);
+  series = 1.0 / 12 - u * (1.0 / 360 - u * series);
+  return (z - 0.5) * clog(z) - z + 0.5 * log(2 * pi) + series / z - shift;
+}
+
+static double complex complete_gamma(double complex z) {
+  if (gamma_pole(z)) {
+    return NAN;
+  }
+  return cimag(z) == 0 ? gamma_function(creal(z)) : cexp(complex_log_gamma(z));
+}
+
+/* DLMF 8.9, upper incomplete gamma continued fraction, evaluated by
+ * Lentz's method (DLMF 3.10). The exponential factor is applied later. */
+static double complex upper_fraction(double complex a, double complex z) {
+  double complex b = z + 1 - a, c = 1e300, d = 1 / b, h = d;
+  for (int k = 1; k <= 10000; k++) {
+    double complex q = k * (a - k);
+    b += 2;
+    d = b + q * d;
+    c = b + q / c;
+    d = 1 / (d == 0 ? 1e-300 : d);
+    if (c == 0) {
+      c = 1e-300;
+    }
+    double complex change = c * d;
+    h *= change;
+    if (cabs(change - 1) < 8 * DBL_EPSILON) {
+      return h;
+    }
+  }
+  return NAN;
+}
+
+/* DLMF 8.4.15, 8.8 and 6.6.2. At nonpositive integer shape only
+ * the unregularized upper integral needs the exponential integral. */
+static double complex pole_upper(double a, double complex z) {
+  if (creal(z) >= 0 && cabs(z) >= 1) {
+    return cexp(a * clog(z) - z) * upper_fraction(a, z);
+  }
+  double complex sum = -0.57721566490153286 - clog(z), term = 1;
+  for (int k = 1; k <= 10000; k++) {
+    term *= -z / k;
+    sum -= term / k;
+    if (cabs(term) <= DBL_EPSILON * cabs(sum)) {
+      if (a < -10000) {
+        return NAN;
+      }
+      double complex power = cexp(-z);
+      for (int j = 1; j <= -a; j++) {
+        power /= z;
+        sum = (power - sum) / j;
+      }
+      return sum;
+    }
+  }
+  return NAN;
+}
+
+/* DLMF 8.2 and 8.7. Compute the smaller tail directly for positive
+ * real inputs. For left-half-plane arguments expand exp(-t) at zero. */
+static double complex incomplete_gamma(double complex a, double complex z,
+                                       bool lower, bool regularized) {
+  if (z == 0) {
+    if (creal(a) <= 0) {
+      return NAN;
+    }
+    return lower ? 0 : regularized ? 1 : complete_gamma(a);
+  }
+  if (gamma_pole(a)) {
+    if (regularized) {
+      return lower ? 1 : 0;
+    }
+    return lower ? NAN : pole_upper(creal(a), z);
+  }
+  bool upper = creal(z) >= 0 && cabs(z) >= cabs(a) + 1;
+  double complex exponent = a * clog(z);
+  if (regularized) {
+    exponent -= complex_log_gamma(a);
+  }
+  double complex tail;
+  if (upper) {
+    tail = cexp(exponent - z) * upper_fraction(a, z);
+  } else {
+    bool left = creal(z) < 0;
+    double complex term = 1 / a, sum = term;
+    for (int k = 1; ; k++) {
+      term *= left ? (-z / k) * ((a + k - 1) / (a + k)) : z / (a + k);
+      sum += term;
+      if (cabs(term) <= DBL_EPSILON * cabs(sum)) {
+        break;
+      }
+      if (k >= 10000) {
+        return NAN;
+      }
+    }
+    tail = cexp(left ? exponent : exponent - z) * sum;
+  }
+  if (upper == lower) {
+    tail = (regularized ? 1 : complete_gamma(a)) - tail;
+  }
+  return tail;
+}
+
+static Value run_igamma(Call *call) {
+  char suffix = 0;
+  double complex a, z;
+  int error = read_complex(call->args[0], &a, &suffix);
+  if (!error) {
+    error = read_complex(call->args[1], &z, &suffix);
+  }
+  if (error) {
+    return value_error(error);
+  }
+  double complex result = incomplete_gamma(a, z, logical_or(call, 2, true),
+                                          logical_or(call, 3, true));
+  if (cimag(a) == 0 && cimag(z) == 0 &&
+      (creal(z) >= 0 || (creal(a) > 0 && trunc(creal(a)) == creal(a)))) {
+    result = creal(result);
+  }
+  return write_complex(call, result, suffix);
+}
+
 /* C99 7.3 principal branches. Reciprocal and inverse reciprocal functions
  * follow the definitions in DLMF 4.14, 4.23, 4.28 and 4.37. */
 #define UNARY(name, expression)                                                        \
@@ -279,6 +425,8 @@ UNARY(coth, z == 0 ? NAN : 1 / ctanh(z))
 UNARY(csc, z == 0 ? NAN : 1 / csin(z))
 UNARY(csch, z == 0 ? NAN : 1 / csinh(z))
 UNARY(exp, cexp(z))
+UNARY(fact, complete_gamma(z + 1))
+UNARY(gamma, complete_gamma(z))
 UNARY(inv, z == 0 ? NAN : 1 / z)
 UNARY(ln, z == 0 ? NAN : clog(z))
 UNARY(log10, z == 0 ? NAN : clog(z) / log(10.0))
@@ -318,6 +466,9 @@ const FormulaFunction formula_complex_functions[] = {
     {"IMCSCH", "v", run_csch, NULL, false},
     {"IMDIV", "vv", binary_complex, NULL, false},
     {"IMEXP", "v", run_exp, NULL, false},
+    {"IMFACT", "v", run_fact, NULL, false},
+    {"IMGAMMA", "v", run_gamma, NULL, false},
+    {"IMIGAMMA", "vv|bb", run_igamma, NULL, false},
     {"IMAGINARY", "v", component, NULL, false},
     {"IMINV", "v", run_inv, NULL, false},
     {"IMLN", "v", run_ln, NULL, false},
