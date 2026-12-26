@@ -10,6 +10,7 @@ extern const FormulaFunction formula_depreciation_functions[];
 extern const FormulaFunction formula_cashflow_functions[];
 extern const FormulaFunction formula_conversions_functions[];
 extern const FormulaFunction formula_distributions_functions[];
+extern const FormulaFunction formula_matrices_functions[];
 extern const FormulaFunction formula_loans_functions[];
 extern const FormulaFunction formula_math_functions[];
 extern const FormulaFunction formula_logic_functions[];
