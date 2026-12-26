@@ -27,7 +27,7 @@ static bool visit_area(Context *context, const Area *whole, CellVisitor *visitor
   Area area = formula_clip(context, *whole);
   for (int32_t sheet = area.sheet; sheet <= area.last_sheet; sheet++) {
     if (host->each) {
-      host->each(host->state, sheet, &area, visit_cell, visitor);
+      formula_each(context, sheet, &area, visit_cell, visitor);
     } else {
       for (int32_t row = area.top; row <= area.bottom; row++) {
         for (int32_t column = area.left; column <= area.right; column++) {

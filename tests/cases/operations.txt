@@ -22,3 +22,41 @@ C3	=1/0
 =Model!B1	10
 =Model!B2	21
 =Model!B3	7
+# Stored and absent inputs, including a blank beyond the host extent.
+sparse
+sheet Sparse
+A2	3
+A4	=B1*2
+B1	2
+C1	=SUM(A1:A1000000)
+C2	=COUNTIF(A1:A1000000,">5")
+C3	=SUM(A:A)
+C4	=MULTIPLE.OPERATIONS(C1,A3,8)
+C5	=MULTIPLE.OPERATIONS(C1,A2,9)
+C6	=CONCAT(A1:A1000000)
+C7	=COUNTBLANK(A1:A1000000)
+=MULTIPLE.OPERATIONS(Sparse!C6,Sparse!A3,8,Sparse!A1,7)	"7384"
+=MULTIPLE.OPERATIONS(Sparse!C7,Sparse!A1000000,6)	999997
+=MULTIPLE.OPERATIONS(Sparse!C1,Sparse!A1,7,Sparse!A3,8)	22
+=MULTIPLE.OPERATIONS(Sparse!C1,Sparse!A2,6,Sparse!B1,5)	16
+=MULTIPLE.OPERATIONS(Sparse!C2,Sparse!A1000000,6,Sparse!B1,5)	2
+=MULTIPLE.OPERATIONS(Sparse!C3,Sparse!A1000000,6)	13
+=MULTIPLE.OPERATIONS(Sparse!C4,Sparse!A1,7)	22
+=MULTIPLE.OPERATIONS(Sparse!C5,Sparse!A2,7)	13
+=Sparse!C3	7
+# OpenFormula 3.3 array expansion and direct substitution at the anchor.
+sheet Arrays
+A1	2
+A2	5
+B1:C2	=A1:A2*{1,10}
+D1	=SUM(B1:C2)
+E1:F3	=A1:A2*2
+G1:H1	=RAND()+{1,2}+A1
+I1	=H1-G1
+=MULTIPLE.OPERATIONS(Arrays!C2,Arrays!A2,7)	70
+=MULTIPLE.OPERATIONS(Arrays!D1,Arrays!A1,4)	99
+=MULTIPLE.OPERATIONS(Arrays!D1,Arrays!A2,8)	110
+=MULTIPLE.OPERATIONS(Arrays!F2,Arrays!A2,7)	14
+=MULTIPLE.OPERATIONS(Arrays!F3,Arrays!A2,7)	#N/A
+=MULTIPLE.OPERATIONS(Arrays!I1,Arrays!A1,6)	1
+=Arrays!D1	77

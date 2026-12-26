@@ -208,6 +208,10 @@ typedef struct {
   /* Borrowed for the calculation of a what-if table. */
   const FormulaTree *tree;
   int32_t row_shift, column_shift;
+  /* Array members share the anchor tree. Shifts above refer to the member,
+   * these zero-based offsets give its position relative to the anchor. */
+  bool array;
+  int32_t array_row, array_column;
 } FormulaCellInfo;
 
 typedef bool (*FormulaVisit)(void *state, int32_t row, int32_t column,

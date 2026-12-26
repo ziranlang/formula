@@ -8,12 +8,41 @@ enum { NAME_DEPTH = 64 };
 
 /* ---------------------------------------------------------------------- areas */
 
+/* OpenFormula MULTIPLE.OPERATIONS evaluates a model under one or two
+ * substitutions. Only this invocation sees the inputs and memoized results.
+ * A second visit before a result is ready is a circular reference. */
+typedef struct TrialCell TrialCell;
+
+struct TrialCell {
+  TrialCell *next;
+  int32_t sheet, row, column;
+  Value value;
+};
+
+struct FormulaTrial {
+  const struct FormulaTrial *outer;
+  TrialCell inputs[2];
+  int count;
+  TrialCell *buckets[127];
+};
+
 static bool host_extent(const Context *context, int32_t *rows, int32_t *columns) {
   if (!context->host->extent) {
     return false;
   }
   *rows = *columns = 1;
   context->host->extent(context->host->state, rows, columns);
+  for (const struct FormulaTrial *t = context->trial; t; t = t->outer) {
+    for (int i = 0; i < t->count; i++) {
+      const TrialCell *input = &t->inputs[i];
+      if (*rows <= input->row) {
+        *rows = input->row + 1;
+      }
+      if (*columns <= input->column) {
+        *columns = input->column + 1;
+      }
+    }
+  }
   return true;
 }
 
@@ -34,27 +63,16 @@ Area formula_clip(Context *context, Area area) {
   return area;
 }
 
-/* OpenFormula MULTIPLE.OPERATIONS evaluates a model under one or two
- * substitutions. Only this invocation sees the inputs and memoized results.
- * A second visit before a result is ready is a circular reference. */
-typedef struct TrialCell TrialCell;
-
-struct TrialCell {
-  TrialCell *next;
-  int32_t sheet, row, column;
-  Value value;
-};
-
-struct FormulaTrial {
-  const struct FormulaTrial *outer;
-  TrialCell inputs[2];
-  int count;
-  TrialCell *buckets[127];
-};
-
 static bool same_cell(const TrialCell *item, int32_t sheet, int32_t row,
                       int32_t column) {
   return item->sheet == sheet && item->row == row && item->column == column;
+}
+
+static Value trial_element(Value value, int32_t row, int32_t column) {
+  if (value.kind == FORMULA_MATRIX) {
+    value = matrix_spread(value.as.matrix, row, column);
+  }
+  return value.kind == FORMULA_EMPTY ? value_number(0) : value;
 }
 
 static Value trial_cell(Context *context, int32_t sheet, int32_t row, int32_t column) {
@@ -64,13 +82,6 @@ static Value trial_cell(Context *context, int32_t sheet, int32_t row, int32_t co
       if (same_cell(&t->inputs[i], sheet, row, column)) {
         return t->inputs[i].value;
       }
-    }
-  }
-  unsigned hash =
-      ((unsigned)sheet * 65537u + (unsigned)row * 257u + (unsigned)column) % 127;
-  for (TrialCell *item = trial->buckets[hash]; item; item = item->next) {
-    if (same_cell(item, sheet, row, column)) {
-      return item->value;
     }
   }
   const FormulaHost *host = context->host;
@@ -83,6 +94,22 @@ static Value trial_cell(Context *context, int32_t sheet, int32_t row, int32_t co
   }
   if (!info.tree) {
     return value_error(FORMULA_ERROR_UNSUPPORTED);
+  }
+  /* A shared array is calculated once at its origin, even when a follower
+   * is requested first. Keep the entire matrix in the trial cache. */
+  int32_t y = info.array ? info.array_row : 0;
+  int32_t x = info.array ? info.array_column : 0;
+  if (y < 0 || y > row || x < 0 || x > column) {
+    return value_error(FORMULA_ERROR_REFERENCE);
+  }
+  row -= y;
+  column -= x;
+  unsigned hash =
+      ((unsigned)sheet * 65537u + (unsigned)row * 257u + (unsigned)column) % 127;
+  for (TrialCell *item = trial->buckets[hash]; item; item = item->next) {
+    if (same_cell(item, sheet, row, column)) {
+      return trial_element(item->value, y, x);
+    }
   }
   if (context->depth >= NAME_DEPTH) {
     return value_error(FORMULA_ERROR_CALC);
@@ -99,13 +126,13 @@ static Value trial_cell(Context *context, int32_t sheet, int32_t row, int32_t co
   inner.sheet = sheet;
   inner.row = row;
   inner.column = column;
-  inner.row_shift = info.row_shift;
-  inner.column_shift = info.column_shift;
+  inner.row_shift = info.row_shift - y;
+  inner.column_shift = info.column_shift - x;
   inner.bindings = NULL;
-  inner.array = false;
+  inner.array = info.array;
   inner.depth++;
   item->value = formula_calculate(&inner);
-  return item->value;
+  return trial_element(item->value, y, x);
 }
 
 Value formula_multiple_operations(Call *call) {
@@ -137,10 +164,6 @@ Value formula_multiple_operations(Call *call) {
       i++; /* Skip the replacement value. */
     }
   }
-  /* Sparse iteration over the host would omit a substituted blank cell. */
-  FormulaHost host = *inner.host;
-  host.each = NULL;
-  inner.host = &host;
   inner.trial = trial;
   return formula_cell(&inner, target->sheet, target->top, target->left);
 }
@@ -151,6 +174,69 @@ Value formula_cell(Context *context, int32_t sheet, int32_t row, int32_t column)
                     : context->host->cell(context->host->state, sheet, row, column);
   formula_notice(context, &value);
   return value;
+}
+
+/* Merge the ordered stored cells with the (possibly absent) inputs. A
+ * nested operation shadows outer inputs at the same position. Read every
+ * stored formula through the trial so its ordinary result cannot leak in. */
+typedef struct {
+  Context *context;
+  int32_t sheet;
+  const Area *area;
+  FormulaVisit visit;
+  void *state;
+  const TrialCell *next;
+  bool stopped;
+} TrialVisit;
+
+static bool before(const TrialCell *cell, int32_t row, int32_t column) {
+  return cell->row < row || (cell->row == row && cell->column < column);
+}
+
+static void advance_input(TrialVisit *v) {
+  const TrialCell *last = v->next;
+  v->next = NULL;
+  for (const struct FormulaTrial *t = v->context->trial; t; t = t->outer) {
+    for (int i = 0; i < t->count; i++) {
+      const TrialCell *p = &t->inputs[i];
+      if (p->sheet == v->sheet && p->row >= v->area->top && p->row <= v->area->bottom &&
+          p->column >= v->area->left && p->column <= v->area->right &&
+          (!last || before(last, p->row, p->column)) &&
+          (!v->next || before(p, v->next->row, v->next->column))) {
+        v->next = p;
+      }
+    }
+  }
+}
+
+static bool visit_trial(void *state, int32_t row, int32_t column, const Value *stored) {
+  TrialVisit *v = state;
+  while (!v->stopped && v->next && before(v->next, row, column)) {
+    const TrialCell *p = v->next;
+    v->stopped = !v->visit(v->state, p->row, p->column, &p->value);
+    advance_input(v);
+  }
+  if (!v->stopped && stored) {
+    if (v->next && same_cell(v->next, v->sheet, row, column)) {
+      advance_input(v);
+    }
+    Value value = formula_cell(v->context, v->sheet, row, column);
+    v->stopped = !v->visit(v->state, row, column, &value);
+  }
+  return !v->stopped;
+}
+
+void formula_each(Context *context, int32_t sheet, const Area *area,
+                  FormulaVisit visit, void *state) {
+  const FormulaHost *host = context->host;
+  if (!context->trial) {
+    host->each(host->state, sheet, area, visit, state);
+    return;
+  }
+  TrialVisit v = {context, sheet, area, visit, state, NULL, false};
+  advance_input(&v);
+  host->each(host->state, sheet, area, visit_trial, &v);
+  visit_trial(&v, FORMULA_ROWS, 0, NULL);
 }
 
 void formula_notice(Context *context, const Value *value) {

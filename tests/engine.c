@@ -3,6 +3,8 @@
  *
  *   sheet Data          starts a sheet, the first one holds the formulas
  *   A1<TAB>12           fills a cell as typed text
+ *   A1:B2<TAB>=...      fills an imported array with a shared tree
+ *   sparse              enumerate stored cells in ranges
  *   typed 5%<TAB>0.05<TAB>0%   reads typed text and compares value and number format
  *   move 1 2 =A1<TAB>=C2   compares a rewritten formula. The other changes are
  *                       wrap ROWS COLUMNS HEIGHT WIDTH, rows START COUNT SHEET,
@@ -13,7 +15,7 @@
  * the program prints results in place of comparing them. */
 
 #include "../dates.h"
-#include "../engine.h"
+#include "../internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,6 +28,8 @@ typedef struct {
   FormulaTree *tree;
   FormulaValue value;
   int state;
+  bool array;
+  int y, x;
 } Cell;
 
 typedef struct {
@@ -36,6 +40,7 @@ typedef struct {
 static Sheet *sheets[SHEETS];
 static int sheet_total;
 static FormulaHost host;
+static int descriptions;
 
 static FormulaValue calculate(const FormulaTree *tree, FormulaArena *arena, int sheet,
                               int row, int column, bool array) {
@@ -68,7 +73,11 @@ static FormulaValue cell_value(void *state, int32_t sheet, int32_t row,
       return empty;
     }
     cell->state = 1;
-    cell->value = calculate(cell->tree, &arena, sheet, row, column, false);
+    cell->value = calculate(cell->tree, &arena, sheet, row - cell->y,
+                            column - cell->x, cell->array);
+    if (cell->value.kind == FORMULA_MATRIX) {
+      cell->value = matrix_spread(cell->value.as.matrix, cell->y, cell->x);
+    }
     if (cell->value.kind == FORMULA_TEXT) {
       cell->result = malloc(cell->value.length + 1);
       memcpy(cell->result, cell->value.as.text, cell->value.length);
@@ -78,6 +87,21 @@ static FormulaValue cell_value(void *state, int32_t sheet, int32_t row,
     formula_arena_free(&arena);
   }
   return cell->value;
+}
+
+static void each_cell(void *state, int32_t sheet, const FormulaArea *area,
+                      FormulaVisit visit, void *visitor) {
+  for (int row = area->top; row <= area->bottom && row < ROWS; row++) {
+    for (int col = area->left; col <= area->right && col < COLUMNS; col++) {
+      Cell *cell = &sheets[sheet]->cells[row][col];
+      if (cell->text || cell->tree) {
+        FormulaValue value = cell_value(state, sheet, row, col);
+        if (!visit(visitor, row, col, &value)) {
+          return;
+        }
+      }
+    }
+  }
 }
 
 static void extent(void *state, int32_t *rows, int32_t *columns) {
@@ -110,11 +134,19 @@ static int32_t sheet_count(void *state) {
 static bool describe(void *state, int32_t sheet, int32_t row, int32_t column,
                      FormulaCellInfo *info) {
   (void)state;
+  /* Fail sparse cases if a range starts probing its million empty rows. */
+  if (host.each && ++descriptions > ROWS * COLUMNS) {
+    fprintf(stderr, "Sparse calculation exceeded the test grid size\n");
+    exit(2);
+  }
   if (row >= ROWS || column >= COLUMNS) {
     return false;
   }
   const Cell *cell = &sheets[sheet]->cells[row][column];
   if (cell->tree) {
+    info->array = cell->array;
+    info->row_shift = info->array_row = cell->y;
+    info->column_shift = info->array_column = cell->x;
     info->tree = cell->tree;
     info->formula = cell->tree->text;
     info->formula_length = cell->tree->length;
@@ -152,16 +184,16 @@ static void clear_sheets(void) {
       Cell *cell = &sheet->cells[i / COLUMNS][i % COLUMNS];
       free(cell->text);
       free(cell->result);
-      formula_tree_free(cell->tree);
+      if (!cell->y && !cell->x) {
+        formula_tree_free(cell->tree);
+      }
     }
     free(sheet);
   }
 }
 
-static void fill_cell(const char *place, const char *text) {
+static void coordinates(const char *place, int *y, int *x) {
   int column = 0, row;
-  char format[48];
-  FormulaCalendar calendar = {2026, false};
   for (; *place >= 'A' && *place <= 'Z'; place++) {
     column = column * 26 + *place - 'A' + 1;
   }
@@ -169,7 +201,36 @@ static void fill_cell(const char *place, const char *text) {
   if (row < 1 || row > ROWS || column < 1 || column > COLUMNS) {
     exit(2);
   }
-  Cell *cell = &sheets[sheet_total - 1]->cells[row - 1][column - 1];
+  *y = row - 1;
+  *x = column - 1;
+}
+
+static void fill_cell(const char *place, const char *text) {
+  char format[48];
+  FormulaCalendar calendar = {2026, false};
+  Sheet *sheet = sheets[sheet_total - 1];
+  int top, left;
+  coordinates(place, &top, &left);
+  const char *end = strchr(place, ':');
+  if (end) {
+    int bottom, right;
+    coordinates(end + 1, &bottom, &right);
+    FormulaTree *tree = formula_parse(text, strlen(text));
+    if (!tree || left > right || top > bottom) {
+      exit(2);
+    }
+    for (int r = top; r <= bottom; r++) {
+      for (int c = left; c <= right; c++) {
+        Cell *part = &sheet->cells[r][c];
+        part->tree = tree;
+        part->array = true;
+        part->y = r - top;
+        part->x = c - left;
+      }
+    }
+    return;
+  }
+  Cell *cell = &sheet->cells[top][left];
   cell->text = malloc(strlen(text) + 1);
   strcpy(cell->text, text);
   cell->tree = formula_parse(text, strlen(text));
@@ -328,8 +389,13 @@ int main(int count, char **args) {
   add_sheet("Sheet1");
   while (fgets(line, sizeof line, file)) {
     number++;
+    descriptions = 0;
     line[strcspn(line, "\n")] = 0;
     if (!line[0] || (line[0] == '#' && line[1] == ' ')) {
+      continue;
+    }
+    if (!strcmp(line, "sparse")) {
+      host.each = each_cell;
       continue;
     }
     if (strncmp(line, "sheet ", 6) == 0) {

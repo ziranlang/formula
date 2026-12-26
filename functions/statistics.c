@@ -676,7 +676,7 @@ static void each_match(Call *call, const Conditions *all, FormulaVisit visit,
     Area area = all->views[matches.leader].area;
     area.bottom = area.top + first->rows - 1;
     area.right = area.left + first->columns - 1;
-    host->each(host->state, area.sheet, &area, visit_match, &matches);
+    formula_each(call->context, area.sheet, &area, visit_match, &matches);
     return;
   }
   for (int32_t row = 0; row < first->rows; row++) {
