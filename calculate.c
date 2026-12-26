@@ -270,6 +270,7 @@ static void zx_module_init(void) {
   zxv_load("./evaluate.c");
   zxv_load("./format.c");
   zxv_load("./rewrite.c");
+  zxv_load("./functions/cashflow.c");
   zxv_load("./functions/collect.c");
   zxv_load("./functions/condition.c");
   zxv_load("./functions/dates.c");

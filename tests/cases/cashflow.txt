@@ -1,0 +1,62 @@
+# Synthetic schedules using ODF 1.3 Part 4 NPV, IRR and MIRR and Microsoft
+# Excel XNPV and XIRR (365-day years). Nonintegral powers evaluated with
+# Python decimal at 40 significant digits. IRR roots checked by substitution.
+sheet Flows
+A1	-100
+A2	60
+A3	55
+B1	40000
+B2	40365
+B3	40730
+C1	-100
+C2	ignored
+C3	TRUE
+C4	120
+C5	=1/0
+# NPV discounts the first payment. Ignored cells consume no periods.
+=NPV(0.1,110,121)	200
+=NPV(0.1,{110,121},133.1)	300
+=NPV(0,Flows!A1:A3)	15
+=NPV(0.2,Flows!C1:C4)	0
+=NPV(-0.5,10,5)	40
+=NPV(-1,10)	#DIV/0!
+=NPV(0.1,Flows!C1:C5)	#DIV/0!
+=IRR(Flows!A1:A3)	0.1
+=IRR(Flows!C1:C4)	0.2
+=IRR({-100,0,81})	-0.1
+=IRR({-100,100})	0
+=IRR({-100,230,-132},0.09)	0.1
+=IRR({-100,230,-132},0.22)	0.2
+=IRR({5,6,7})	#NUM!
+=IRR({-100,10,-100})	#NUM!
+=IRR(Flows!C1:C5)	#DIV/0!
+# MIRR compounds positive amounts to the end and discounts costs to the start.
+=MIRR({-100,60,-50,100},0.05,0.1)	0.05894592577995492
+=MIRR({-100,0,121},0,0)	0.1
+=MIRR(Flows!C1:C4,0.1,0.2)	0.2
+=MIRR({-5,0,-10},0.1,0.2)	#DIV/0!
+=MIRR({0,5},0.1,0.2)	#DIV/0!
+# Dates after the first can be out of order. Fractional days are truncated.
+=XNPV(0.1,Flows!A1:A3,Flows!B1:B3)	0
+=XNPV(0.1,{-100,120},{40000.1,40180.9})	14.49022662114377
+=XNPV(0.1,{-100,121,55},{40000,40730,40365})	50
+=XIRR(Flows!A1:A3,Flows!B1:B3)	0.1
+=XIRR({-100,120},{40000,40180},0.2)	0.44731136079267995
+=XIRR({-100,81},{40000,40730})	-0.1
+=XNPV(0.1,{-100,120},{40000,39999})	#NUM!
+=XIRR({-100,120},{40000,40365,40730})	#NUM!
+=XIRR({100,120},{40000,40365})	#NUM!
+=XNPV(0.1,{-100,120},{40000,"bad"})	#VALUE!
+=XIRR({-100,120},{40000,#DIV/0!})	#DIV/0!
+# Empty rows are skipped in ordinary cash flows. Dated pairs need two numbers.
+=NPV(0,Flows!A1:A4)	15
+=IRR(Flows!A1:A4)	0.1
+=MIRR(Flows!A1:A4,0,0.1)	0.1
+=XNPV(.1,Flows!A1:A4,Flows!B1:B4)	#VALUE!
+=XIRR(Flows!A1:A4,Flows!B1:B4)	#VALUE!
+=MIRR(Flows!C1:C5,0,0)	#DIV/0!
+=NPV("bad",100)	#VALUE!
+=IRR(Flows!A1:A3,"bad")	#VALUE!
+=MIRR(Flows!A1:A3,0,"bad")	#VALUE!
+=XIRR(Flows!A1:A3,Flows!B1:B3,"bad")	#VALUE!
+=XNPV(0.1,{-100,#DIV/0!},{40000,40365})	#DIV/0!

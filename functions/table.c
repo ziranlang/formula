@@ -3,11 +3,12 @@
 /* Finds functions by name. */
 
 static const FormulaFunction *const tables[] = {
-    formula_math_functions,        formula_logic_functions,
-    formula_text_functions,        formula_lookup_functions,
-    formula_date_functions,        formula_statistics_functions,
-    formula_information_functions, formula_loans_functions,
-    formula_depreciation_functions, formula_known_functions};
+    formula_math_functions,         formula_logic_functions,
+    formula_text_functions,         formula_lookup_functions,
+    formula_date_functions,         formula_statistics_functions,
+    formula_information_functions,  formula_loans_functions,
+    formula_depreciation_functions, formula_cashflow_functions,
+    formula_known_functions};
 
 enum { TABLES = sizeof tables / sizeof *tables };
 
