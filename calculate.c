@@ -298,6 +298,7 @@ static void zx_module_init(void) {
   zxv_load("./functions/algebra.c");
   zxv_load("./functions/densities.c");
   zxv_load("./functions/normality.c");
+  zxv_load("./functions/signals.c");
   zxv_load("./functions/table.c");
   zxv_load("./functions/text.c");
   zxv_export("calculate", zxv_callback(calculate));

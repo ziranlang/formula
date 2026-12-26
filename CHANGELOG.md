@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Calculate Fourier transforms, periodograms, interpolation and Hodrick–Prescott trends.
 - Fit logarithmic regressions and shifted logarithmic curves.
 - Calculate normality tests, Cronbach’s alpha, grouped medians and discrete probabilities.
 - Solve linear systems, decompose matrices and evaluate additional probability densities.

@@ -6,10 +6,6 @@
 
 const FormulaFunction formula_known_functions[] = {KNOWN("ATL_LAST"),
                                                    KNOWN("DDE"),
-                                                   KNOWN("FOURIER"),
                                                    KNOWN("GETPIVOTDATA"),
-                                                   KNOWN("HPFILTER"),
-                                                   KNOWN("INTERPOLATION"),
                                                    KNOWN("MULTIPLE.OPERATIONS"),
-                                                   KNOWN("PERIODOGRAM"),
                                                    {NULL, NULL, NULL, NULL, false}};
