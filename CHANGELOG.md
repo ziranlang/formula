@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Recalculate one- and two-input what-if tables without changing source cells.
 - Calculate Fourier transforms, periodograms, interpolation and Hodrick–Prescott trends.
 - Fit logarithmic regressions and shifted logarithmic curves.
 - Calculate normality tests, Cronbach’s alpha, grouped medians and discrete probabilities.

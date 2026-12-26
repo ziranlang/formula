@@ -115,6 +115,7 @@ static bool describe(void *state, int32_t sheet, int32_t row, int32_t column,
   }
   const Cell *cell = &sheets[sheet]->cells[row][column];
   if (cell->tree) {
+    info->tree = cell->tree;
     info->formula = cell->tree->text;
     info->formula_length = cell->tree->length;
     info->subtotal = strstr(cell->tree->text, "SUBTOTAL(") != NULL;
@@ -298,6 +299,17 @@ static bool rewrite_matches(const char *line, const char *wanted) {
 }
 
 int main(int count, char **args) {
+  if (count == 2 && !strcmp(args[1], "--functions")) {
+    int total = formula_function_count();
+    for (int i = 0; i < total; i++) {
+      const FormulaFunction *fn = formula_function_at(i);
+      if (!fn || formula_function(fn->name, strlen(fn->name)) != fn) {
+        return 1;
+      }
+      printf("%s\t%s\n", fn->name, fn->run ? "implemented" : "unsupported");
+    }
+    return 0;
+  }
   static char line[LINE];
   bool print = count > 2 && strcmp(args[1], "-p") == 0, body = false;
   FILE *file = fopen(args[count - 1], "r");

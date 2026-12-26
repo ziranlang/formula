@@ -144,6 +144,7 @@ Matrix *formula_matrix(FormulaArena *arena, int32_t rows, int32_t columns);
 Value formula_as_matrix(Context *context, Value value);
 Value formula_area_matrix(Context *context, const Area *area);
 Area formula_clip(Context *context, Area area);
+Value formula_multiple_operations(Call *call);
 Value formula_cell(Context *context, int32_t sheet, int32_t row, int32_t column);
 /* Remembers that a value read from a cell is #UNSUPPORTED!. */
 void formula_notice(Context *context, const Value *value);

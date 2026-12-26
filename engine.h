@@ -205,6 +205,9 @@ typedef struct {
   bool subtotal;
   /* Zero for the default width, otherwise points. */
   double width;
+  /* Borrowed for the calculation of a what-if table. */
+  const FormulaTree *tree;
+  int32_t row_shift, column_shift;
 } FormulaCellInfo;
 
 typedef bool (*FormulaVisit)(void *state, int32_t row, int32_t column,
@@ -253,6 +256,7 @@ typedef struct FormulaContext {
   bool from_1904;
   int depth;
   const struct FormulaBinding *bindings;
+  struct FormulaTrial *trial;
 } FormulaContext;
 
 /* The result as one value, or a matrix in array mode. What depends on a function

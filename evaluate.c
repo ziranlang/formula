@@ -34,8 +34,121 @@ Area formula_clip(Context *context, Area area) {
   return area;
 }
 
+/* OpenFormula MULTIPLE.OPERATIONS evaluates a model under one or two
+ * substitutions. Only this invocation sees the inputs and memoized results.
+ * A second visit before a result is ready is a circular reference. */
+typedef struct TrialCell TrialCell;
+
+struct TrialCell {
+  TrialCell *next;
+  int32_t sheet, row, column;
+  Value value;
+};
+
+struct FormulaTrial {
+  const struct FormulaTrial *outer;
+  TrialCell inputs[2];
+  int count;
+  TrialCell *buckets[127];
+};
+
+static bool same_cell(const TrialCell *item, int32_t sheet, int32_t row,
+                      int32_t column) {
+  return item->sheet == sheet && item->row == row && item->column == column;
+}
+
+static Value trial_cell(Context *context, int32_t sheet, int32_t row, int32_t column) {
+  struct FormulaTrial *trial = context->trial;
+  for (const struct FormulaTrial *t = trial; t; t = t->outer) {
+    for (int i = 0; i < t->count; i++) {
+      if (same_cell(&t->inputs[i], sheet, row, column)) {
+        return t->inputs[i].value;
+      }
+    }
+  }
+  unsigned hash =
+      ((unsigned)sheet * 65537u + (unsigned)row * 257u + (unsigned)column) % 127;
+  for (TrialCell *item = trial->buckets[hash]; item; item = item->next) {
+    if (same_cell(item, sheet, row, column)) {
+      return item->value;
+    }
+  }
+  const FormulaHost *host = context->host;
+  FormulaCellInfo info = {0};
+  if (!host->describe) {
+    return value_error(FORMULA_ERROR_UNSUPPORTED);
+  }
+  if (!host->describe(host->state, sheet, row, column, &info) || !info.formula) {
+    return host->cell(host->state, sheet, row, column);
+  }
+  if (!info.tree) {
+    return value_error(FORMULA_ERROR_UNSUPPORTED);
+  }
+  if (context->depth >= NAME_DEPTH) {
+    return value_error(FORMULA_ERROR_CALC);
+  }
+  TrialCell *item = formula_allocate(context->arena, sizeof *item);
+  if (!item) {
+    return value_error(FORMULA_ERROR_MEMORY);
+  }
+  *item = (TrialCell){trial->buckets[hash], sheet, row, column,
+                      value_error(FORMULA_ERROR_CIRCULAR)};
+  trial->buckets[hash] = item;
+  Context inner = *context;
+  inner.tree = info.tree;
+  inner.sheet = sheet;
+  inner.row = row;
+  inner.column = column;
+  inner.row_shift = info.row_shift;
+  inner.column_shift = info.column_shift;
+  inner.bindings = NULL;
+  inner.array = false;
+  inner.depth++;
+  item->value = formula_calculate(&inner);
+  return item->value;
+}
+
+Value formula_multiple_operations(Call *call) {
+  if (call->count != 3 && call->count != 5) {
+    return value_error(FORMULA_ERROR_MISSING);
+  }
+  Context inner = *call->context;
+  struct FormulaTrial *trial = formula_allocate(inner.arena, sizeof *trial);
+  if (!trial) {
+    return value_error(FORMULA_ERROR_MEMORY);
+  }
+  memset(trial, 0, sizeof *trial);
+  trial->outer = inner.trial;
+  const Area *target = NULL;
+  for (int i = 0; i < call->count; i++) {
+    Value v = call->args[i];
+    if (v.kind != FORMULA_REFERENCE || v.as.areas->count != 1) {
+      return value_error(FORMULA_ERROR_VALUE);
+    }
+    const Area *a = v.as.areas->areas;
+    if (a->sheet != a->last_sheet || a->top != a->bottom || a->left != a->right) {
+      return value_error(FORMULA_ERROR_VALUE);
+    }
+    if (!i) {
+      target = a;
+    } else {
+      trial->inputs[trial->count++] =
+          (TrialCell){NULL, a->sheet, a->top, a->left, call->args[i + 1]};
+      i++; /* Skip the replacement value. */
+    }
+  }
+  /* Sparse iteration over the host would omit a substituted blank cell. */
+  FormulaHost host = *inner.host;
+  host.each = NULL;
+  inner.host = &host;
+  inner.trial = trial;
+  return formula_cell(&inner, target->sheet, target->top, target->left);
+}
+
 Value formula_cell(Context *context, int32_t sheet, int32_t row, int32_t column) {
-  Value value = context->host->cell(context->host->state, sheet, row, column);
+  Value value = context->trial
+                    ? trial_cell(context, sheet, row, column)
+                    : context->host->cell(context->host->state, sheet, row, column);
   formula_notice(context, &value);
   return value;
 }

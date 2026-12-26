@@ -1,0 +1,12 @@
+# UTC Unix epoch and spreadsheet day numbering, no host timezone supplied.
+=DATE2UNIX(25569)	0
+=DATE2UNIX(25569.5)	43200
+=UNIX2DATE(-86400)	25568
+=UNIX2DATE(DATE2UNIX(35000.25))	35000.25
+=DATE2UNIX("bad")	#VALUE!
+=UNIX2DATE(1/0)	#DIV/0!
+# Documents cannot inspect the host environment. Unsupported names must
+# retain their status, even inside IFERROR.
+=GETENV("WORKBOOK_SYNTHETIC")	#N/A
+=IFERROR(ATL_LAST(1),0)	#UNSUPPORTED!
+=IFERROR(GETPIVOTDATA(A1:B2,"Total"),0)	#UNSUPPORTED!

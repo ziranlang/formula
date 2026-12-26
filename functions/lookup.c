@@ -695,6 +695,7 @@ const FormulaFunction formula_lookup_functions[] = {
     {"INDIRECT", "s|b", run_indirect, NULL, true},
     {"LOOKUP", "vm|m", run_lookup, NULL, false},
     {"MATCH", "vm|n", run_match, NULL, false},
+    {"MULTIPLE.OPERATIONS", "rrv|rv", formula_multiple_operations, NULL, true},
     {"OFFSET", "rnn|nn", run_offset, NULL, true},
     {"ROW", "|r", run_row, NULL, false},
     {"ROWS", "r", run_rows, NULL, false},
