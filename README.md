@@ -105,3 +105,10 @@ these differences. The formula tests use the following conventions.
   Gnumeric accepted them, including a negative density at `(-0.5,-1,2)`.
 - Bessel functions truncate nonnegative orders and allow up to 1,000,000.
   Larger orders return `#NUM!` to bound recurrence work.
+
+## Optional tag feed
+
+`ATL_LAST(tag)` asks `FormulaHost.last_value` for the current scalar on each
+recalculation. A host supplies the callback explicitly and controls the visible
+tags. A missing feed or tag gives `#N/A`. The default calculator opens no pipe,
+file or network connection. `GETENV` remains isolated and `DDE` unsupported.

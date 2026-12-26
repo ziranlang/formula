@@ -8,7 +8,11 @@
 # Documents cannot inspect the host environment. Unsupported names must
 # retain their status, even inside IFERROR.
 =GETENV("WORKBOOK_SYNTHETIC")	#N/A
-=IFERROR(ATL_LAST(1),0)	#UNSUPPORTED!
+=ATL_LAST("temperature")	#N/A
+=IFERROR(ATL_LAST(1),0)	0
+=ATL_LAST(1/0)	#DIV/0!
+=ATL_LAST(A1:B2)	#VALUE!
+=IFERROR(DDE("a","b","c"),0)	#UNSUPPORTED!
 # No pivot metadata is available for ordinary cells.
 =GETPIVOTDATA(A1:B2,"Total")	#REF!
 =GETPIVOTDATA("Total",A1)	#REF!
@@ -17,3 +21,10 @@
 =GETPIVOTDATA("Total",A1,"Product",1/0)	#DIV/0!
 =GETPIVOTDATA(1/0,A1)	#DIV/0!
 =GETPIVOTDATA("Total",42)	#REF!
+# Synthetic host feed, supplied explicitly only for these checks.
+feed
+=ATL_LAST("room")+1	22.5
+=ATL_LAST("mode")	"idle"
+=ATL_LAST("rooms")	#N/A
+=ATL_LAST(A1)	#N/A
+=GETENV("room")	#N/A

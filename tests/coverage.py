@@ -30,6 +30,8 @@ def main(inventory):
         state = registry.get(name, 'unknown')
         if name == "GETENV" and state == "implemented":
             state = "restricted"  # The document cannot read host variables.
+        if name == "ATL_LAST" and state == "implemented":
+            state = "host-dependent"  # Requires an explicitly supplied tag feed.
         totals[state] += 1
         print(name, state, ' '.join(sorted(cases[name])), sep='\t')
     print(len(names), dict(totals), file=sys.stderr)

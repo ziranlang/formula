@@ -136,6 +136,30 @@ static Value run_info(Call *call) {
   return value_error(FORMULA_ERROR_MISSING);
 }
 
+/* Gnumeric function manual, ATL_LAST(tag), sample real-time data source.
+ * Only the embedding host can supply a feed. A tag is never a file name. */
+static Value run_atl_last(Call *call) {
+  const FormulaHost *host = call->context->host;
+  Value tag = call->args[0];
+  if (!host || !host->last_value) {
+    return value_error(FORMULA_ERROR_MISSING);
+  }
+  Value result = host->last_value(host->state, tag.as.text, tag.length);
+  if (result.kind == FORMULA_EMPTY) {
+    return value_error(FORMULA_ERROR_MISSING);
+  }
+  if (result.kind == FORMULA_NUMBER && !isfinite(result.as.number)) {
+    return value_error(FORMULA_ERROR_NUMBER);
+  }
+  if (result.kind == FORMULA_TEXT &&
+      (!result.as.text || result.length > FORMULA_TEXT_LIMIT)) {
+    return value_error(FORMULA_ERROR_VALUE);
+  }
+  return result.kind >= FORMULA_NUMBER && result.kind <= FORMULA_ERROR
+             ? result
+             : value_error(FORMULA_ERROR_VALUE);
+}
+
 /* A document may not read the computer it is opened on. */
 static Value run_getenv(Call *call) {
   (void)call;
@@ -270,6 +294,7 @@ static Value run_get_link(Call *call) {
 }
 
 const FormulaFunction formula_information_functions[] = {
+    {"ATL_LAST", "s", run_atl_last, NULL, true},
     {"CELL", "s|r", run_cell, NULL, false},
     {"ERROR", "s", run_error, NULL, false},
     {"ERROR.TYPE", "e", run_error_type, NULL, false},

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Read the latest ATL_LAST value only from an explicitly supplied host feed.
 - Keep sums, averages and text joins meaningful when rows or columns are deleted.
 - Resolve GETPIVOTDATA through workbook pivot metadata and reject ordinary ranges.
 - Recalculate what-if tables over sparse ranges and shared array formulas.

@@ -5,6 +5,7 @@
  *   A1<TAB>12           fills a cell as typed text
  *   A1:B2<TAB>=...      fills an imported array with a shared tree
  *   sparse              enumerate stored cells in ranges
+ *   feed                supply the synthetic room and mode tags
  *   typed 5%<TAB>0.05<TAB>0%   reads typed text and compares value and number format
  *   move 1 2 =A1<TAB>=C2   compares a rewritten formula. The other changes are
  *                       wrap ROWS COLUMNS HEIGHT WIDTH, rows START COUNT SHEET,
@@ -40,6 +41,13 @@ typedef struct {
 static Sheet *sheets[SHEETS];
 static int sheet_total;
 static FormulaHost host;
+
+static Value latest(void *state, const char *tag, uint32_t length) {
+  (void)state;
+  if (length == 4 && !memcmp(tag, "room", 4)) return value_number(21.5);
+  if (length == 4 && !memcmp(tag, "mode", 4)) return value_text("idle", 4);
+  return value_error(FORMULA_ERROR_MISSING);
+}
 static int descriptions;
 
 static FormulaValue calculate(const FormulaTree *tree, FormulaArena *arena, int sheet,
@@ -392,6 +400,10 @@ int main(int count, char **args) {
     descriptions = 0;
     line[strcspn(line, "\n")] = 0;
     if (!line[0] || (line[0] == '#' && line[1] == ' ')) {
+      continue;
+    }
+    if (!strcmp(line, "feed")) {
+      host.last_value = latest;
       continue;
     }
     if (!strcmp(line, "sparse")) {

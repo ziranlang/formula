@@ -4,6 +4,5 @@
  * give #UNSUPPORTED! and the formula keeps its text. */
 #define KNOWN(name) {name, "", NULL, NULL, false}
 
-const FormulaFunction formula_known_functions[] = {KNOWN("ATL_LAST"),
-                                                   KNOWN("DDE"),
+const FormulaFunction formula_known_functions[] = {KNOWN("DDE"),
                                                    {NULL, NULL, NULL, NULL, false}};

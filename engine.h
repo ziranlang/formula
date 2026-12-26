@@ -217,6 +217,10 @@ typedef struct {
 typedef bool (*FormulaVisit)(void *state, int32_t row, int32_t column,
                              const FormulaValue *value);
 
+/* Optional host feed for ATL_LAST. Return the latest scalar for a tag or
+ * FORMULA_ERROR_MISSING. Text must remain valid throughout evaluation. */
+typedef FormulaValue (*FormulaLastValue)(void *state, const char *tag, uint32_t length);
+
 /* The program that holds the cells. Every function gets STATE first. Only cell
  * is required. */
 typedef struct {
@@ -249,6 +253,7 @@ typedef struct {
    * consecutive field/item values. The evaluator reads the returned cell. */
   bool (*pivot)(void *state, const FormulaArea *table, const FormulaValue *measure,
                 const FormulaValue *pairs, int count, int32_t *row, int32_t *column);
+  FormulaLastValue last_value;
 } FormulaHost;
 
 typedef struct FormulaContext {
