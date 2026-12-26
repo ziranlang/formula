@@ -44,6 +44,9 @@ static double gamma_tail(double a, double x, bool upper) {
   if (x == 0) {
     return upper ? 1 : 0;
   }
+  if (isnan(x)) {
+    return NAN;
+  }
   if (!isfinite(x)) {
     return upper ? 0 : 1;
   }
@@ -240,7 +243,19 @@ static Value positive(Call *c, Family family, bool inverse, bool upper) {
   double x = number_at(c, 0), a = truncate(number_at(c, 1));
   bool chi = family == CHI;
   double b = chi ? 1 : truncate(number_at(c, 2));
-  if (a < 1 || b < 1 || a >= 1e10 || b >= 1e10 || x < 0) {
+  if (a < 1 || b < 1 || a >= 1e10 || b >= 1e10) {
+    return bad_number();
+  }
+  if (x <= 0 && !strcmp(c->function->name, "LEGACY.CHIDIST")) {
+    return value_number(1);
+  }
+  if (x <= 0 && !strcmp(c->function->name, "CHISQDIST")) {
+    return value_number(0);
+  }
+  if (x < 0 && c->count == 4 && !strcmp(c->function->name, "FDIST")) {
+    return value_number(0);
+  }
+  if (x < 0) {
     return bad_number();
   }
   if (inverse) {
@@ -286,7 +301,9 @@ static Value f_dist(Call *c) {
 }
 
 static Value f_rt(Call *c) {
-  return positive(c, FISHER, false, true);
+  /* Excel FDIST has three arguments. OpenFormula also defines a fourth
+   * argument selecting the density or the lower cumulative probability. */
+  return positive(c, FISHER, false, c->count == 3);
 }
 
 static Value f_inv(Call *c) {
@@ -305,6 +322,16 @@ static double binom(double n, double p, double k, bool upper) {
   }
   if (k >= n) {
     return upper ? 0 : 1;
+  }
+  /* Exact fair-coin cutoffs keep the discrete inverse on the lower
+   * step when alpha equals the cumulative probability. */
+  if (p == .5 && n <= 53) {
+    double sum = 0;
+    for (int i = 0; i <= k; i++) {
+      sum += binomial(n, i);
+    }
+    double q = sum / pow(2, n);
+    return upper ? 1 - q : q;
   }
   return beta_tail(k + 1, n - k, p, 1 - p, !upper);
 }
@@ -347,6 +374,10 @@ static Value binom_range(Call *c) {
 static Value binom_inv(Call *c) {
   double n = truncate(number_at(c, 0)), p = number_at(c, 1), alpha = number_at(c, 2);
   if (n < 0 || p < 0 || p > 1 || alpha < 0 || alpha > 1) {
+    return bad_number();
+  }
+  if (!strcmp(c->function->name, "BINOM.INV") &&
+      (alpha == 0 || alpha == 1 || p == 0 || p == 1)) {
     return bad_number();
   }
   if (alpha == 0 || p == 0) {
@@ -520,7 +551,7 @@ const FormulaFunction formula_distributions_functions[] = {
     {"F.INV", "nnn", f_inv, NULL, false},
     {"F.INV.RT", "nnn", f_inv_rt, NULL, false},
     {"F.TEST", "rr", f_test, NULL, false},
-    {"FDIST", "nnn", f_rt, NULL, false},
+    {"FDIST", "nnn|b", f_rt, NULL, false},
     {"FINV", "nnn", f_inv_rt, NULL, false},
     {"FTEST", "rr", f_test, NULL, false},
     {"GAUSS", "n", gauss, NULL, false},
