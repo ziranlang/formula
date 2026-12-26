@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Calculate loan payments, interest, rates and asset depreciation.
 - Calculate NORM.DIST and T.TEST, including their legacy names and all three sample types.
 - Test, extract and replace text with REGEXTEST, REGEXEXTRACT and REGEXREPLACE.
 

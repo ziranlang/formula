@@ -273,9 +273,11 @@ static void zx_module_init(void) {
   zxv_load("./functions/collect.c");
   zxv_load("./functions/condition.c");
   zxv_load("./functions/dates.c");
+  zxv_load("./functions/depreciation.c");
   zxv_load("./functions/gamma.c");
   zxv_load("./functions/information.c");
   zxv_load("./functions/known.c");
+  zxv_load("./functions/loans.c");
   zxv_load("./functions/logic.c");
   zxv_load("./functions/lookup.c");
   zxv_load("./functions/math.c");

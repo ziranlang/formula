@@ -6,6 +6,8 @@
 
 #include "../internal.h"
 
+extern const FormulaFunction formula_depreciation_functions[];
+extern const FormulaFunction formula_loans_functions[];
 extern const FormulaFunction formula_math_functions[];
 extern const FormulaFunction formula_logic_functions[];
 extern const FormulaFunction formula_text_functions[];
