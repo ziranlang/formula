@@ -220,3 +220,8 @@ A4	=1/0
 =OPT_SIMPLE_CHOOSER(100,105,Options!A5,0,.05,.03,.2)	5
 =OPT_SPREAD_APPROX("c",100,95,5,Options!A5,.05,.2,.25,.4)	0
 =OPT_TIME_SWITCH("p",100,105,10,Options!A5,0,.1,.05,.03,.2)	0
+
+# Black (1976) limiting payoff at equal forward and strike.
+=OPT_BS("c",100,100,0,.05,.2)	0
+=OPT_BS("p",100,100,1,.05,0)	0
+=OPT_BS("c",100,100,1,.05,0)	0

@@ -45,3 +45,12 @@ B1	=1/0
 =BESSELY(1,"bad")	#VALUE!
 =BESSELY(Cylinder!A1:B2,1)	#VALUE!
 =BESSELY(Cylinder!B1,1)	#DIV/0!
+
+# DLMF 10.2.2 and 10.25.2 at zero. Bound recurrence work before converting
+# the order to an integer, including orders outside a signed 32-bit value.
+=BESSELJ(0,1000000.9)	0
+=BESSELI(0,1000000)	0
+=BESSELK(2,1000001)	#NUM!
+=BESSELY(2,1E30)	#NUM!
+=BESSELJ(2,1E30)	#NUM!
+=BESSELI(2,1E30)	#NUM!

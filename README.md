@@ -89,3 +89,19 @@ is limited to 1 MiB. The matcher allows 31 captures, 128 classes, 2,048 nodes
 and 200,000 steps per starting position. A call allows 8,388,608 steps across
 searches and replacement expansion, including any second pass to fill a row
 or count from the end.
+
+## Numerical compatibility limits
+
+A synthetic `ssconvert --recalc` comparison with Gnumeric 1.12.57 found
+these differences. The formula tests use the following conventions.
+
+- `OPT_BS` returns the discounted intrinsic payoff at zero volatility or
+  expiry. At equal forward and strike this is zero. Gnumeric returned
+  `#NUM!` for those ties and a negative call price for a negative volatility.
+  Formula rejects negative volatility.
+- `CUM_BIV_NORM_DIST` uses the exact one-dimensional distribution at
+  correlation 1 or −1. Gnumeric returned `#NUM!` at 1 for `(0,0)` and `(1,2)`.
+- `RAYLEIGHTAIL` and `RANDRAYLEIGHTAIL` reject negative radius thresholds.
+  Gnumeric accepted them, including a negative density at `(-0.5,-1,2)`.
+- Bessel functions truncate nonnegative orders and allow up to 1,000,000.
+  Larger orders return `#NUM!` to bound recurrence work.
