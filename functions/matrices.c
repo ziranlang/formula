@@ -318,7 +318,10 @@ static int statistics(Call *call, Fit *fit, Value *out) {
   return 0;
 }
 
-static Value regression(Call *call, bool predict, bool exponential) {
+typedef enum { LINEAR, EXPONENTIAL, LOGARITHMIC } Model;
+
+static Value regression(Call *call, bool predict, Model model) {
+  bool exponential = model == EXPONENTIAL;
   View y, x, next;
   int error = view_of(call->context, call->args[0], &y);
   if (error) {
@@ -335,7 +338,7 @@ static Value regression(Call *call, bool predict, bool exponential) {
       return value_error(error);
     }
     if ((across ? x.columns : x.rows) != n) {
-      return value_error(FORMULA_ERROR_MISSING);
+      return model == LOGARITHMIC ? bad_number() : value_error(FORMULA_ERROR_MISSING);
     }
     p = across ? x.rows : x.columns;
   }
@@ -389,6 +392,15 @@ static Value regression(Call *call, bool predict, bool exponential) {
   } else {
     for (int i = 0; i < n; i++) {
       fit.data[i] = i + 1;
+    }
+  }
+  /* LOGREG fits y directly, transforming only the predictor columns. */
+  if (model == LOGARITHMIC) {
+    for (int i = 0; i < n * p; i++) {
+      if (fit.data[i] <= 0) {
+        return bad_number();
+      }
+      fit.data[i] = log(fit.data[i]);
     }
   }
   double *points = NULL;
@@ -446,25 +458,217 @@ static Value regression(Call *call, bool predict, bool exponential) {
 }
 
 static Value run_linest(Call *call) {
-  return regression(call, false, false);
+  return regression(call, false, LINEAR);
 }
 
 static Value run_logest(Call *call) {
-  return regression(call, false, true);
+  return regression(call, false, EXPONENTIAL);
+}
+
+static Value run_logreg(Call *call) {
+  return regression(call, false, LOGARITHMIC);
 }
 
 static Value run_trend(Call *call) {
-  return regression(call, true, false);
+  return regression(call, true, LINEAR);
 }
 
 static Value run_growth(Call *call) {
-  return regression(call, true, true);
+  return regression(call, true, EXPONENTIAL);
+}
+
+/* LOGFIT, public Gnumeric function manual. For either direction measure x
+ * from the nearer end of the domain in units of the observed width. A shift
+ * d widths outside that end gives log(width*d) + log1p(x/d). */
+typedef struct {
+  int n;
+  double *x, *y, *z;
+  bool mirror;
+} LogData;
+
+typedef struct {
+  double mean, slope, residual, gradient;
+} LogTrial;
+
+/* Variable projection (Golub and Pereyra, 1973). At a fixed shift the two
+ * linear coefficients are ordinary least squares. Residuals are orthogonal
+ * to 1 and z, so their inner product with dz/d(log d) gives the derivative
+ * without differentiating the fitted coefficients. d = 0 denotes the linear
+ * limit at infinity, used only to reject fits with no finite optimum. */
+static LogTrial log_trial(LogData data, double d) {
+  int n = data.n;
+  double *x = data.x, *y = data.y, *z = data.z;
+  for (int i = 0; i < n; i++) {
+    double u = data.mirror ? 1 - x[i] : x[i];
+    z[i] = d ? log1p(u / d) : u;
+  }
+  double mean = mean_of(z, n), cross = 0, squares = 0;
+  for (int i = 0; i < n; i++) {
+    double delta = z[i] - mean;
+    cross += delta * y[i];
+    squares += delta * delta;
+  }
+  double slope = cross / squares, residual = 0, gradient = 0;
+  /* Subtract a multiple of z so the derivative vanishes at both endpoints.
+   * This removes the nearly parallel component for shallow curves. */
+  double scale = d ? 1 / ((1 + d) * log1p(1 / d)) : 0;
+  for (int i = 0; i < n; i++) {
+    double r = y[i] - slope * (z[i] - mean);
+    residual += r * r;
+    if (d) {
+      double u = data.mirror ? 1 - x[i] : x[i];
+      gradient += r * (u / (d + u) - scale * z[i]);
+    }
+  }
+  return (LogTrial){mean, slope, residual, slope * gradient};
+}
+
+static bool three_distinct(const double *values, int n) {
+  int second = 1;
+  while (second < n && values[second] == values[0]) {
+    second++;
+  }
+  for (int i = second + 1; i < n; i++) {
+    if (values[i] != values[0] && values[i] != values[second]) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static Value run_logfit(Call *call) {
+  View ys, xs;
+  int error = view_of(call->context, call->args[0], &ys);
+  if (!error) {
+    error = view_of(call->context, call->args[1], &xs);
+  }
+  if (error) {
+    return value_error(error);
+  }
+  int64_t size = (int64_t)ys.rows * ys.columns;
+  if (size < 3 || size != (int64_t)xs.rows * xs.columns) {
+    return bad_number();
+  }
+  if (size > FORMULA_MATRIX_LIMIT / 3) {
+    return value_error(FORMULA_ERROR_MEMORY);
+  }
+  int n = (int)size;
+  double *x = workspace(call, n, 3);
+  if (!x) {
+    return value_error(FORMULA_ERROR_MEMORY);
+  }
+  double *y = x + n;
+  error = read_numbers(&ys, false, y);
+  if (!error) {
+    error = read_numbers(&xs, false, x);
+  }
+  if (error) {
+    return value_error(error);
+  }
+  if (!three_distinct(x, n) || !three_distinct(y, n)) {
+    return bad_number();
+  }
+  double low = x[0], high = x[0], origin = y[0];
+  for (int i = 0; i < n; i++) {
+    low = fmin(low, x[i]);
+    high = fmax(high, x[i]);
+    y[i] -= origin;
+  }
+  double offset = mean_of(y, n), center = origin + offset;
+  for (int i = 0; i < n; i++) {
+    y[i] -= offset;
+  }
+  double width = high - low;
+  if (!isfinite(width)) {
+    return bad_number();
+  }
+  for (int i = 0; i < n; i++) {
+    x[i] = (x[i] - low) / width;
+  }
+  LogData data = {n, x, y, y + n, false};
+  double linear = log_trial(data, 0).residual;
+  double total = squares_around(y, n, 0);
+  double tolerance = DBL_EPSILON * n;
+  if (linear <= tolerance * tolerance * total) {
+    return bad_number();
+  }
+  /* Search both orientations on a geometric grid. Keep only interior
+   * minima, then bisect the derivative in the best bracket. */
+  double best = linear, shift = 0;
+  int sign = 0;
+  for (int direction = 1; direction >= -1; direction -= 2) {
+    data.mirror = direction < 0;
+    double d = 16 * DBL_EPSILON;
+    LogTrial left = log_trial(data, d);
+    for (int j = 0; j < 36; j++, d *= 4) {
+      LogTrial right = log_trial(data, d * 4);
+      if (left.gradient <= 0 && right.gradient >= 0 &&
+          fmin(left.residual, right.residual) < best) {
+        best = fmin(left.residual, right.residual);
+        shift = d;
+        sign = direction;
+      }
+      left = right;
+    }
+  }
+  if (!sign) {
+    return bad_number();
+  }
+  data.mirror = sign < 0;
+  double lo = shift, hi = 4 * shift;
+  for (int i = 0; i < 54; i++) {
+    double mid = (lo + hi) / 2;
+    if (mid == lo || mid == hi) {
+      break;
+    }
+    if (log_trial(data, mid).gradient < 0) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  double d = (lo + hi) / 2;
+  LogTrial fit = log_trial(data, d);
+  double edge = sign > 0 ? low : high;
+  double c = edge - sign * width * d;
+  /* An exactly unshifted curve can leave a few ulps of shift after the
+   * search. Confirm that model against the observations before using it. */
+  if (sign * edge > 0 && fabs(c) <= 8 * tolerance * width) {
+    double unshifted = sign * edge / width;
+    LogTrial zero = log_trial(data, unshifted);
+    if (zero.residual <= tolerance * tolerance * total) {
+      fit = zero;
+      c = 0;
+      d = unshifted;
+    }
+  }
+  double a = center - fit.slope * (fit.mean + log(width) + log(d));
+  if (fabs(a) <= tolerance * fabs(center)) {
+    a = 0;
+  }
+  if (!(fit.residual < linear) || !isfinite(a) || !isfinite(c) ||
+      (sign > 0 ? c >= low : c <= high)) {
+    return bad_number();
+  }
+  Matrix *result = formula_matrix(call->context->arena, 1, 5);
+  if (!result) {
+    return value_error(FORMULA_ERROR_MEMORY);
+  }
+  result->values[0] = value_number(sign);
+  result->values[1] = value_number(a);
+  result->values[2] = value_number(fit.slope);
+  result->values[3] = value_number(c);
+  result->values[4] =
+      value_number(fit.residual <= tolerance * tolerance * total ? 0 : fit.residual);
+  return value_matrix(result);
 }
 
 const FormulaFunction formula_matrices_functions[] = {
     {"GROWTH", "m|mmb", run_growth, NULL, false},
     {"LINEST", "m|mbb", run_linest, NULL, false},
     {"LOGEST", "m|mbb", run_logest, NULL, false},
+    {"LOGFIT", "mm", run_logfit, NULL, false},
+    {"LOGREG", "m|mbb", run_logreg, NULL, false},
     {"MDETERM", "m", run_mdeterm, NULL, false},
     {"MINVERSE", "m", run_minverse, NULL, false},
     {"MMULT", "mm", run_mmult, NULL, false},

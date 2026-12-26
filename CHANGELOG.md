@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fit logarithmic regressions and shifted logarithmic curves.
 - Calculate normality tests, Cronbach’s alpha, grouped medians and discrete probabilities.
 - Solve linear systems, decompose matrices and evaluate additional probability densities.
 - Size telephone circuits and estimate blocking and offered traffic.
