@@ -2,9 +2,10 @@
 
 ## Unreleased
 
+- Calculate NORM.DIST and T.TEST, including their legacy names and all three sample types.
 - Test, extract and replace text with REGEXTEST, REGEXEXTRACT and REGEXREPLACE.
 
-- Recognize Excel compatibility prefixes and report unsupported NORM.DIST, T.TEST, LET, FILTER and AGGREGATE calls after edits.
+- Recognize Excel compatibility prefixes and report unsupported LET, FILTER and AGGREGATE calls after edits.
 
 - Update arithmetic, text and aggregate formulas when rows or columns are deleted.
 

@@ -382,7 +382,7 @@ typedef enum { SQUARES_LESS, SQUARES_MORE, DISTANCES } PairTerm;
 
 static Value pair_sum(Call *call, PairTerm term) {
   Numbers a, b;
-  int error = number_pairs(call, 0, 1, &a, &b);
+  int error = number_pairs(call, 0, 1, FORMULA_ERROR_VALUE, &a, &b);
   if (error) {
     return value_error(error);
   }

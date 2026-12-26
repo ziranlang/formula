@@ -761,6 +761,172 @@ static Value run_percentof(Call *call) {
   return divided(sum_of(part.items, part.count), sum_of(all.items, all.count));
 }
 
+/* Normal density and distribution (OpenFormula NORMDIST). Near zero integrate
+ * exp(-z²/2) by the positive series for erf (DLMF 7.6.2). In the tails use
+ * Laplace's continued fraction for the Mills ratio (DLMF 7.9.1), so a small
+ * lower tail is never obtained by subtracting two nearly equal numbers. */
+static Value run_normdist(Call *call) {
+  double x = number_at(call, 0), mean = number_at(call, 1), sd = number_at(call, 2);
+  if (sd <= 0) {
+    return bad_number();
+  }
+  double z = (x - mean) / sd;
+  if (!isfinite(x - mean)) {
+    z = x / sd - mean / sd;
+  }
+  double u = fabs(z), exponent = -0.5 * u * u;
+  double density = 0.398942280401432678 * exp(exponent);
+  if (!logical_or(call, 3, false)) {
+    double result = density == 0 && sd < 1
+                        ? exp(exponent - log(sd) - 0.918938533204672742)
+                        : density / sd;
+    return isfinite(result) ? value_number(result) : bad_number();
+  }
+  if (u < 2) {
+    double term = z, sum = term;
+    for (int k = 3; k <= 81; k += 2) {
+      term *= z * z / k;
+      sum += term;
+      if (fabs(term) < 1e-17) {
+        break;
+      }
+    }
+    return value_number(0.5 + density * sum);
+  }
+  double fraction = 0;
+  for (int k = 128; k > 0; k--) {
+    fraction = k / (u + fraction);
+  }
+  double tail = density / (u + fraction);
+  return value_number(z < 0 ? tail : 1 - tail);
+}
+
+/* Incomplete beta continued fraction, DLMF 8.17.22–23. Evaluate successive
+ * convergents with the modified Lentz recurrence (DLMF 3.10). */
+static double beta_fraction(double a, double b, double x) {
+  double c = 1e200, d = 1, product = 1;
+  for (int k = 1; k <= 1024; k++) {
+    double m = k / 2, den = a + k - 1;
+    double coefficient = k % 2 ? -(a + m) * (a + b + m) : m * (b - m);
+    coefficient *= x / (den * (den + 1));
+    c = 1 + coefficient / c;
+    d = 1 + coefficient * d;
+    if (fabs(c) < 1e-200) {
+      c = 1e-200;
+    }
+    if (fabs(d) < 1e-200) {
+      d = 1e-200;
+    }
+    d = 1 / d;
+    double ratio = c * d;
+    product *= ratio;
+    if (!(k % 2) && fabs(ratio - 1) < 5e-16) {
+      return product;
+    }
+  }
+  return NAN;
+}
+
+/* Two-sided Student probability I_{v/(v+t²)}(v/2,1/2). Use the complementary
+ * argument for small t. For large v expand the log gamma ratio directly
+ * (Stirling series, DLMF 5.11) to avoid losing digits in the subtraction. */
+static double student_probability(double t, double v) {
+  if (t == 0) {
+    return 1;
+  }
+  double a = v / 2, r = t * t / v;
+  if (!isfinite(r)) {
+    return 0;
+  }
+  double inv = 1 / a, square = inv * inv;
+  double ratio =
+      a < 16
+          ? log_gamma(a + 0.5) - log_gamma(a)
+          : 0.5 * log(a) +
+                inv * (-1.0 / 8 +
+                       square *
+                           (1.0 / 192 +
+                            square * (-1.0 / 640 + square * (17.0 / 14336 -
+                                                             square * 31.0 / 18432))));
+  double x = 1 / (1 + r), y = r / (1 + r);
+  double factor = exp(ratio - 0.572364942924700087 - a * log1p(r)) * sqrt(y);
+  return y < 1.5 / (a + 2.5) ? 1 - 2 * factor * beta_fraction(0.5, a, y)
+                             : factor * beta_fraction(a, 0.5, x) / a;
+}
+
+/* Excel T.TEST and OpenFormula TTEST. Paired observations are filtered
+ * together. Independent samples use pooled or Welch–Satterthwaite variance
+ * (NIST/SEMATECH e-Handbook 1.3.5.3). */
+static Value run_ttest(Call *call) {
+  int tails = choice_or(call, 2, 0), type = choice_or(call, 3, 0);
+  if (tails < 1 || tails > 2 || type < 1 || type > 3) {
+    return bad_number();
+  }
+  Numbers a, b;
+  if (type == 1) {
+    int error = number_pairs(call, 0, 1, FORMULA_ERROR_MISSING, &a, &b);
+    if (error) {
+      return value_error(error);
+    }
+  } else {
+    a = numbers_from(call, 0, 1, false);
+    b = numbers_from(call, 1, 2, false);
+    if (a.error || b.error) {
+      return value_error(a.error ? a.error : b.error);
+    }
+  }
+  double n = a.count, m = b.count;
+  if (n < 2 || m < 2) {
+    return value_error(FORMULA_ERROR_DIVIDE);
+  }
+  /* Common power-of-two scaling leaves t invariant and bounds the squares. */
+  double largest = 0;
+  for (int32_t i = 0; i < a.count; i++) {
+    largest = fmax(largest, fabs(a.items[i]));
+  }
+  for (int32_t i = 0; i < b.count; i++) {
+    largest = fmax(largest, fabs(b.items[i]));
+  }
+  int power = 0;
+  frexp(largest, &power);
+  for (int32_t i = 0; i < a.count; i++) {
+    a.items[i] = ldexp(a.items[i], -power);
+  }
+  for (int32_t i = 0; i < b.count; i++) {
+    b.items[i] = ldexp(b.items[i], -power);
+  }
+  double delta, variance, df;
+  if (type == 1) {
+    for (int32_t i = 0; i < a.count; i++) {
+      a.items[i] -= b.items[i];
+    }
+    delta = mean_of(a.items, a.count);
+    df = n - 1;
+    variance = squares_of(&a) / (n * df);
+  } else {
+    delta = mean_of(a.items, a.count) - mean_of(b.items, b.count);
+    double sa = squares_of(&a), sb = squares_of(&b);
+    if (type == 2) {
+      df = n + m - 2;
+      variance = (sa + sb) / df * (1 / n + 1 / m);
+    } else {
+      double va = sa / (n * (n - 1)), vb = sb / (m * (m - 1));
+      variance = va + vb;
+      if (variance <= 0) {
+        return value_error(FORMULA_ERROR_DIVIDE);
+      }
+      double p = va / variance, q = vb / variance;
+      df = 1 / (p * p / (n - 1) + q * q / (m - 1));
+    }
+  }
+  if (variance <= 0) {
+    return value_error(FORMULA_ERROR_DIVIDE);
+  }
+  double probability = student_probability(delta / sqrt(variance), df);
+  return isfinite(probability) ? value_number(probability * (tails / 2.0))
+                               : bad_number();
+}
+
 const FormulaFunction formula_statistics_functions[] = {
     {"AVEDEV", "*r", run_avedev, NULL, false},
     {"AVERAGE", "*r", run_average, NULL, false},
@@ -788,6 +954,8 @@ const FormulaFunction formula_statistics_functions[] = {
     {"MODE", "*r", run_mode, NULL, false},
     {"MODE.MULT", "*r", run_mode_mult, NULL, false},
     {"MODE.SNGL", "*r", run_mode, NULL, false},
+    {"NORM.DIST", "nnnb", run_normdist, NULL, false},
+    {"NORMDIST", "nnnb", run_normdist, NULL, false},
     {"PERCENTILE", "rn", run_percentile, NULL, false},
     {"PERCENTILE.EXC", "rn", run_percentile_exc, NULL, false},
     {"PERCENTILE.INC", "rn", run_percentile, NULL, false},
@@ -816,6 +984,8 @@ const FormulaFunction formula_statistics_functions[] = {
     {"SUMIF", "rv|r", run_sumif, NULL, false},
     {"SUMIFS", "rrv*rv", run_sumifs, NULL, false},
     {"TRIMMEAN", "rn", run_trimmean, NULL, false},
+    {"T.TEST", "rrnn", run_ttest, NULL, false},
+    {"TTEST", "rrnn", run_ttest, NULL, false},
     {"VAR", "*r", run_var, NULL, false},
     {"VAR.P", "*r", run_varp, NULL, false},
     {"VAR.S", "*r", run_var, NULL, false},

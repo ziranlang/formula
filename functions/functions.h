@@ -79,7 +79,8 @@ typedef struct {
 Numbers numbers_from(Call *call, int first, int end, bool all);
 bool add_number(Numbers *numbers, double value);
 /* The numbers of two arguments of equal size, at places where both hold one. */
-int number_pairs(Call *call, int left, int right, Numbers *first, Numbers *second);
+int number_pairs(Call *call, int left, int right, int mismatch, Numbers *first,
+                 Numbers *second);
 
 /* Exact until the last step, so the order of the numbers makes no difference. */
 double sum_of(const double *items, int32_t count);

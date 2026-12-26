@@ -114,7 +114,8 @@ Numbers numbers_from(Call *call, int first, int end, bool all) {
   return numbers;
 }
 
-int number_pairs(Call *call, int left, int right, Numbers *first, Numbers *second) {
+int number_pairs(Call *call, int left, int right, int mismatch, Numbers *first,
+                 Numbers *second) {
   Numbers none = {NULL, 0, 0, 0, call->context->arena, false};
   *first = *second = none;
   Value x = formula_as_matrix(call->context, call->args[left]);
@@ -125,7 +126,7 @@ int number_pairs(Call *call, int left, int right, Numbers *first, Numbers *secon
   const Matrix *a = x.as.matrix, *b = y.as.matrix;
   size_t count = (size_t)a->rows * (size_t)a->columns;
   if (count != (size_t)b->rows * (size_t)b->columns) {
-    return FORMULA_ERROR_VALUE;
+    return mismatch;
   }
   for (size_t i = 0; i < count; i++) {
     const Value *p = &a->values[i], *q = &b->values[i];
