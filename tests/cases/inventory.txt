@@ -28,3 +28,10 @@ feed
 =ATL_LAST("rooms")	#N/A
 =ATL_LAST(A1)	#N/A
 =GETENV("room")	#N/A
+# OpenFormula 1.3 §6.13.12. Display source text even for an error result.
+sheet Source
+A1	=1/0
+A2	=SUM(B1:B3)
+=FORMULA(Source!A1)	"=1/0"
+=FORMULA(Source!A2)	"=SUM(B1:B3)"
+=FORMULA("bad")	#VALUE!
