@@ -1037,6 +1037,16 @@ static Value result(double x) {
   return isfinite(x) ? value_number(x) : bad_number();
 }
 
+/* Laplace's continued fraction for the normal Mills ratio (DLMF 7.9.1).
+ * In the far tail keep the Gaussian exponent outside the logarithm. */
+static double normal_log_tail(double z) {
+  double rest = 0;
+  for (int k = 24; k >= 1; k--) {
+    rest = k / (z + rest);
+  }
+  return -.5 * z * z - .918938533204672742 - log(z + rest);
+}
+
 /* The R.* manual gives the same optional flags within each group. */
 static Value r_law(Call *call, Law law, int parameters) {
   char op = call->function->name[2];
@@ -1055,6 +1065,15 @@ static Value r_law(Call *call, Law law, int parameters) {
   }
   bool upper = !logical_or(call, flag, true), logs = logical_or(call, flag + 1, false);
   if (op == 'P') {
+    if (logs && (law == NORM || (law == LNORM && x > 0))) {
+      double z = ((law == LNORM ? log(x) : x) - d.a) / d.b;
+      if (!upper) {
+        z = -z;
+      }
+      if (z >= 10) {
+        return result(normal_log_tail(z));
+      }
+    }
     if (logs && upper && x >= 0) {
       if (law == EXPON) {
         return result(-x / d.a);
@@ -1076,6 +1095,28 @@ static Value r_law(Call *call, Law law, int parameters) {
     if (x > 0) {
       return bad_number();
     }
+    if (upper && law == EXPON) {
+      return result(-x * d.a);
+    }
+    if (upper && law == RAYLEIGH) {
+      return result(d.a * sqrt(-2 * x));
+    }
+    if (upper && law == WEIBULL_LAW) {
+      return result(d.b * pow(-x, 1 / d.a));
+    }
+    if (x < -700 && (law == NORM || law == LNORM)) {
+      double lo = 10, hi = sqrt(-x) * sqrt(2);
+      for (int i = 0; i < 60; i++) {
+        double z = lo + (hi - lo) / 2;
+        if (normal_log_tail(z) > x) {
+          lo = z;
+        } else {
+          hi = z;
+        }
+      }
+      double q = d.a + (upper ? hi : -hi) * d.b;
+      return result(law == NORM ? q : exp(q));
+    }
     if (x > -.6931471805599453) {
       x = -expm1(x);
       upper = !upper;
@@ -1091,7 +1132,8 @@ static Value r_law(Call *call, Law law, int parameters) {
 static Value continuous(Call *call) {
   const char *name = call->function->name;
   bool inv = strstr(name, "INV") != NULL;
-  double x = number_at(call, 0), a = number_or(call, 1, 0), b = number_or(call, 2, 1);
+  double x = number_at(call, 0), a = number_or(call, 1, 0);
+  double b = name[0] == 'E' ? 1 : number_or(call, 2, 1);
   double shift = 0, width = 1;
   bool cumulative = true;
   Distribution d = {.a = a, .b = b};

@@ -265,3 +265,12 @@ C3	2
 =R.PNORM(Prob!A5,0,1)	0.5
 =R.QPOIS(Prob!A6,1)	#DIV/0!
 =R.DNORM(0,0,1,"bad")	#VALUE!
+# mpmath quadrature. For three means use polar coordinates, integrating
+# (1+q^2/(2*df*cos(t)^2))^(-df/2) over 0..pi/6 for the upper tail.
+=R.PTUKEY(3,3,10,1)	0.865016584810436
+=R.PST(1,4,1)	0.6680799405901607
+=R.QST(0.6680799405901607,4,1)	1
+# mpmath log(erfc(40/sqrt(2))/2) remains finite below binary64 range.
+=R.PNORM(-40,0,1,TRUE,TRUE)	-804.6084420137538
+=R.QNORM(-804.6084420137538,0,1,FALSE,TRUE)	40
+=R.QEXP(-1000,2,FALSE,TRUE)	2000
