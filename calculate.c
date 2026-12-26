@@ -288,6 +288,7 @@ static void zx_module_init(void) {
   zxv_load("./functions/matrices.c");
   zxv_load("./functions/database.c");
   zxv_load("./functions/complex.c");
+  zxv_load("./functions/bonds.c");
   zxv_load("./functions/table.c");
   zxv_load("./functions/text.c");
   zxv_export("calculate", zxv_callback(calculate));

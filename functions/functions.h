@@ -13,6 +13,7 @@ extern const FormulaFunction formula_distributions_functions[];
 extern const FormulaFunction formula_matrices_functions[];
 extern const FormulaFunction formula_database_functions[];
 extern const FormulaFunction formula_complex_functions[];
+extern const FormulaFunction formula_bonds_functions[];
 extern const FormulaFunction formula_loans_functions[];
 extern const FormulaFunction formula_math_functions[];
 extern const FormulaFunction formula_logic_functions[];
