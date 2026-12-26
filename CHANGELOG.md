@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Solve linear systems, decompose matrices and evaluate additional probability densities.
+- Size telephone circuits and estimate blocking and offered traffic.
 - Calculate error integrals, gamma variants, Lambert W and engineering comparisons.
 - Calculate Bessel and complex gamma functions, option prices and random samples.
 - Calculate integer sequences, divisor functions, prime counts and floating-point properties.
