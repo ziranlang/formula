@@ -241,6 +241,10 @@ typedef struct {
   double (*now)(void *state);
   double (*zone)(void *state, double serial);
   double (*random)(void *state);
+  /* Locate a displayed pivot result using the table definition. PAIRS holds
+   * consecutive field/item values. The evaluator reads the returned cell. */
+  bool (*pivot)(void *state, const FormulaArea *table, const FormulaValue *measure,
+                const FormulaValue *pairs, int count, int32_t *row, int32_t *column);
 } FormulaHost;
 
 typedef struct FormulaContext {

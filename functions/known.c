@@ -6,5 +6,4 @@
 
 const FormulaFunction formula_known_functions[] = {KNOWN("ATL_LAST"),
                                                    KNOWN("DDE"),
-                                                   KNOWN("GETPIVOTDATA"),
                                                    {NULL, NULL, NULL, NULL, false}};

@@ -9,4 +9,11 @@
 # retain their status, even inside IFERROR.
 =GETENV("WORKBOOK_SYNTHETIC")	#N/A
 =IFERROR(ATL_LAST(1),0)	#UNSUPPORTED!
-=IFERROR(GETPIVOTDATA(A1:B2,"Total"),0)	#UNSUPPORTED!
+# No pivot metadata is available for ordinary cells.
+=GETPIVOTDATA(A1:B2,"Total")	#REF!
+=GETPIVOTDATA("Total",A1)	#REF!
+=GETPIVOTDATA("Total",A1,"Product","Apple")	#REF!
+=GETPIVOTDATA("Total",A1,"Product")	#N/A
+=GETPIVOTDATA("Total",A1,"Product",1/0)	#DIV/0!
+=GETPIVOTDATA(1/0,A1)	#DIV/0!
+=GETPIVOTDATA("Total",42)	#REF!

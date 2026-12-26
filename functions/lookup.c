@@ -682,7 +682,41 @@ static Value run_simtable(Call *call) {
   return call->args[0];
 }
 
+/* Excel GETPIVOTDATA(data_field, pivot_table, field, item, ...). The
+ * two-argument Gnumeric form places the table reference first. Only the
+ * host knows which cells belong to a pivot, including filtered totals. */
+static Value pivot_data(Call *call) {
+  if (call->count % 2) {
+    return value_error(FORMULA_ERROR_MISSING);
+  }
+  Context *context = call->context;
+  const FormulaHost *host = context->host;
+  int table = 1;
+  if (call->count == 2 && call->args[0].kind == FORMULA_REFERENCE &&
+      call->args[1].kind != FORMULA_REFERENCE) {
+    table = 0;
+  }
+  Value ref = call->args[table];
+  if (ref.kind != FORMULA_REFERENCE || ref.as.areas->count != 1) {
+    return value_error(FORMULA_ERROR_REFERENCE);
+  }
+  const Area *area = ref.as.areas->areas;
+  Value measure = formula_scalar(context, call->args[1 - table]);
+  if (is_error(measure)) {
+    return measure;
+  }
+  int32_t row, column;
+  if (measure.kind != FORMULA_TEXT || area->sheet != area->last_sheet ||
+      !host->pivot || !host->pivot(host->state, area, &measure, call->args + 2,
+                                 (call->count - 2) / 2, &row, &column)) {
+    return value_error(FORMULA_ERROR_REFERENCE);
+  }
+  Value result = formula_cell(context, area->sheet, row, column);
+  return result.kind == FORMULA_EMPTY ? value_error(FORMULA_ERROR_REFERENCE) : result;
+}
+
 const FormulaFunction formula_lookup_functions[] = {
+    {"GETPIVOTDATA", "rr*vv", pivot_data, NULL, true},
     {"ADDRESS", "nn|nbs", run_address, NULL, false},
     {"AREAS", "r", run_areas, NULL, false},
     {"COLUMN", "|r", run_column, NULL, false},
