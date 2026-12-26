@@ -133,8 +133,72 @@ typedef enum { KEEP, REPLACE, GONE } Change;
 typedef Change (*Changer)(const void *state, const FormulaTree *tree,
                           FormulaReference *reference);
 
+/* Workbook editor deletion rules, specified by Workbook tests/structure-cases.ts.
+ * Only direct operands take the identity of their operation. For example, a
+ * divisor inside SUM must still report #REF!. Copies and inserts never use these. */
+typedef enum { REQUIRED, ZERO, EMPTY_TEXT, DROP_FIRST, DROP_LATER } DeletedInput;
+
+static DeletedInput *deleted_inputs(const FormulaTree *tree, Changer change,
+                                    const void *state, FormulaText *out) {
+  size_t size = (size_t)tree->reference_count * sizeof(DeletedInput);
+  DeletedInput *inputs = formula_allocate(out->arena, size);
+  if (!inputs) {
+    out->failed = true;
+    return NULL;
+  }
+  memset(inputs, 0, size);
+  for (int32_t i = 0; i < tree->node_count; i++) {
+    const FormulaNode *node = &tree->nodes[i];
+    DeletedInput action = REQUIRED;
+    bool allow_empty = false;
+    if (node->kind == NODE_BINARY) {
+      if (node->mark == '+' || node->mark == '-') {
+        action = ZERO;
+      }
+      if (node->mark == '&') {
+        action = EMPTY_TEXT;
+      }
+    } else if (node->kind == NODE_CALL && node->function) {
+      const char *name = node->function->name;
+      allow_empty = !strcmp(name, "COUNT");
+      if (!strcmp(name, "SUM")) {
+        action = ZERO;
+      } else if (allow_empty || !strcmp(name, "MIN") || !strcmp(name, "MAX") ||
+                 !strcmp(name, "AVERAGE") || !strcmp(name, "MEDIAN") ||
+                 !strcmp(name, "PRODUCT")) {
+        action = DROP_FIRST;
+      }
+    }
+    if (action == REQUIRED) {
+      continue;
+    }
+    bool kept = false;
+    for (int32_t j = node->first; j >= 0; j = tree->nodes[j].next) {
+      const FormulaNode *arg = &tree->nodes[j];
+      if (arg->kind != NODE_REFERENCE) {
+        kept = true;
+        continue;
+      }
+      int32_t ref = arg->as.reference;
+      FormulaReference next = tree->references[ref];
+      if (change(state, tree, &next) != GONE) {
+        kept = true;
+      } else if (action != DROP_FIRST) {
+        inputs[ref] = action;
+      } else if (kept) {
+        inputs[ref] = DROP_LATER;
+      } else if (allow_empty || arg->next >= 0) {
+        /* Keep one error when a required argument list would become empty. */
+        inputs[ref] = DROP_FIRST;
+      }
+    }
+  }
+  return inputs;
+}
+
 static bool rewrite(const FormulaTree *tree, Changer change, const void *state,
-                    FormulaText *out) {
+                    bool deleting, FormulaText *out) {
+  const DeletedInput *inputs = NULL;
   uint32_t copied = 0;
   bool changed = false;
   for (int32_t i = 0; i < tree->token_count; i++) {
@@ -148,9 +212,43 @@ static bool rewrite(const FormulaTree *tree, Changer change, const void *state,
       continue;
     }
     changed = true;
+    if (deleting && result == GONE && !inputs) {
+      inputs = deleted_inputs(tree, change, state, out);
+      if (!inputs) {
+        return true;
+      }
+    }
+    DeletedInput input = inputs ? inputs[token->reference] : REQUIRED;
+    if (input == DROP_FIRST || input == DROP_LATER) {
+      /* A direct reference can have grouping parentheses. Remove the entire
+       * argument, including exactly one separator if a neighbour remains. */
+      int32_t left = i, right = i;
+      while (left > 0 && right + 1 < tree->token_count &&
+             tree->tokens[left - 1].kind == FORMULA_TOKEN_OPEN &&
+             tree->tokens[right + 1].kind == FORMULA_TOKEN_CLOSE &&
+             !(left >= 2 && tree->tokens[left - 2].kind == FORMULA_TOKEN_FUNCTION)) {
+        left--;
+        right++;
+      }
+      if (input == DROP_LATER) {
+        left--;
+      }
+      if (input == DROP_FIRST &&
+          tree->tokens[right + 1].kind == FORMULA_TOKEN_ARGUMENT) {
+        right++;
+      }
+      formula_append(out, tree->text + copied, tree->tokens[left].start - copied);
+      copied = tree->tokens[right].end;
+      i = right;
+      continue;
+    }
     uint32_t from = result == GONE ? token->start : cells_start(tree, token);
     formula_append(out, tree->text + copied, from - copied);
-    if (result == GONE) {
+    if (input == ZERO) {
+      formula_append(out, "0", 1);
+    } else if (input == EMPTY_TEXT) {
+      formula_append(out, "\"\"", 2);
+    } else if (result == GONE) {
       formula_append(out, "#REF!", 5);
     } else {
       append_cells(out, &next);
@@ -224,13 +322,13 @@ static Change relocate_reference(const void *state, const FormulaTree *tree,
 void formula_relocate(const FormulaTree *tree, int32_t rows, int32_t columns,
                       FormulaText *out) {
   Distance distance = {rows, columns, 0, 0};
-  rewrite(tree, relocate_reference, &distance, out);
+  rewrite(tree, relocate_reference, &distance, false, out);
 }
 
 void formula_wrap(const FormulaTree *tree, int32_t rows, int32_t columns,
                   int32_t height, int32_t width, FormulaText *out) {
   Distance distance = {rows, columns, height, width};
-  rewrite(tree, relocate_reference, &distance, out);
+  rewrite(tree, relocate_reference, &distance, false, out);
 }
 
 /* ------------------------------------------------------------------------- edits */
@@ -293,7 +391,7 @@ static Change shift_reference(const void *state, const FormulaTree *tree,
 bool formula_shift(const FormulaTree *tree, const FormulaEdit *edit, bool local,
                    FormulaText *out) {
   Shift shift = {edit, local};
-  return rewrite(tree, shift_reference, &shift, out);
+  return rewrite(tree, shift_reference, &shift, edit->count < 0, out);
 }
 
 /* ------------------------------------------------------------------------- names */

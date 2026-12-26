@@ -27,17 +27,17 @@ wrap -4 0 65536 256 =$C$3>A1	=$C$3>A65533
 # formula stands on.
 rows 1 2 here =A1+A2+A3	=A1+A4+A5
 rows 1 2 here =SUM(A1:A3)+$A$2	=SUM(A1:A5)+$A$4
-rows 1 -1 here =A1+A2+A3	=A1+#REF!+A2
+rows 1 -1 here =A1+A2+A3	=A1+0+A2
 rows 1 -2 here =SUM(A1:A6)	=SUM(A1:A4)
 rows 1 -2 here =SUM(A3:A6)	=SUM(A2:A4)
 rows 1 -2 here =SUM(A1:A3)	=SUM(A1:A1)
-rows 1 -2 here =SUM(A2:A3)	=SUM(#REF!)
+rows 1 -2 here =SUM(A2:A3)	=SUM(0)
 rows 1 2 here =Data!A3+A3	=Data!A3+A5
 rows 1 2 Data =Data!A3+A3	=Data!A5+A3
 rows 1 2 Data ='data'!A3	='data'!A5
 rows 1 2 here =SUM(A:A,2:3)	=SUM(A:A,4:5)
 columns 1 1 here =A1+B1+SUM(A1:C1)	=A1+C1+SUM(A1:D1)
-columns 0 -1 here =A1+B1+SUM(A1:C1)	=#REF!+A1+SUM(A1:B1)
+columns 0 -1 here =A1+B1+SUM(A1:C1)	=0+A1+SUM(A1:B1)
 columns 1 1 here =SUM(A:C,1:1)	=SUM(A:D,1:1)
 
 # Sheets with another name, or deleted.
@@ -51,3 +51,15 @@ keep =Table1[Price]*2	=Table1[Price]*2
 keep =SUM(A1:A2	=SUM(A1:A2
 keep =	=
 move 1 0 =_xlfn._xlws.FILTER(A1:A3,A1:A3>1)	=_xlfn._xlws.FILTER(A2:A4,A2:A4>1)
+
+# Workbook structure tests, including nested calls and grouped arguments.
+rows 1 -2 here =IF(A4,MAX(A2,A4),A1)	=IF(A2,MAX(A2),A1)
+rows 1 -2 here =AVERAGE((A2);A3;A4;A2;A3)	=AVERAGE(A2)
+rows 1 -2 here =AVERAGE(A2,A3)	=AVERAGE(#REF!)
+rows 1 -2 here =COUNT(A2,(A3))	=COUNT()
+rows 1 -2 here =SUM(A2,A2*3,A4/A2,-A2,A2:A3)	=SUM(0,#REF!*3,A2/#REF!,-#REF!,0)
+rows 1 -2 here =A2&A4	=""&A2
+rows 1 -2 Data =MEDIAN(Data!A2,A2,Data!A3,Data!A4)	=MEDIAN(A2,Data!A2)
+rows 1 -2 here =MAX(A2,#REF!,A3)	=MAX(#REF!)
+rows 1 -2 here =MIN(A2,MAX(A3,A4),A3)	=MIN(MAX(A2))
+rows 1 -2 here =PRODUCT(A2,A4)-A3	=PRODUCT(A2)-0
