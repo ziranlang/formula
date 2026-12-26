@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Calculate normal, t, chi-square, F, binomial and Poisson probabilities and statistical tests.
 - Convert measurement units and number bases and calculate bitwise operations.
 - Calculate correlation, covariance, linear forecasts, regression errors and frequency tables.
 - Calculate loan payments, interest, rates, asset depreciation and cash-flow returns.
