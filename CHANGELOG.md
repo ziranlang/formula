@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Filter records by criteria for database counts, lookups and summaries.
 - Calculate matrix products, inverses, determinants and fitted linear and exponential models.
 - Calculate normal, t, chi-square, F, binomial and Poisson probabilities and statistical tests.
 - Convert measurement units and number bases and calculate bitwise operations.
