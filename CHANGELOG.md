@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Calculate integer sequences, divisor functions, prime counts and floating-point properties.
 - Calculate bond prices, yields, coupon schedules, treasury bills and depreciation.
 - Evaluate R probability functions and additional continuous and discrete distributions.
 - Calculate Gregorian Easter holidays and Hebrew calendar dates.
