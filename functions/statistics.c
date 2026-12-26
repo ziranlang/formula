@@ -983,7 +983,154 @@ static Value run_ttest(Call *call) {
                                : bad_number();
 }
 
+/* ODF 1.3 Part 4, paired statistics and least-squares regression.
+ * Scale the centered samples before products so even tiny or very large
+ * observations can be correlated without squaring their units. */
+typedef enum {
+  CORRELATION,
+  SQUARED,
+  POPULATION,
+  SAMPLE,
+  SLOPE,
+  INTERCEPT,
+  PREDICTION,
+  STANDARD_ERROR
+} PairMeasure;
+
+static double center_sample(Numbers *sample, double mean) {
+  double scale = 0;
+  for (int32_t i = 0; i < sample->count; i++) {
+    sample->items[i] -= mean;
+    scale = fmax(scale, fabs(sample->items[i]));
+  }
+  if (scale) {
+    for (int32_t i = 0; i < sample->count; i++) {
+      sample->items[i] /= scale;
+    }
+  }
+  return scale;
+}
+
+static Value paired(Call *call, PairMeasure kind) {
+  Numbers x, y;
+  int base = kind == PREDICTION;
+  int error = number_pairs(call, base + 1, base, FORMULA_ERROR_MISSING, &x, &y);
+  if (error) {
+    return value_error(error);
+  }
+  int32_t n = x.count;
+  if (!n || (kind == SAMPLE && n < 2) || (kind == STANDARD_ERROR && n < 3)) {
+    return value_error(FORMULA_ERROR_DIVIDE);
+  }
+  double mx = mean_of(x.items, n), my = mean_of(y.items, n);
+  double sx = center_sample(&x, mx), sy = center_sample(&y, my);
+  double xx = squares_around(x.items, n, 0), yy = squares_around(y.items, n, 0);
+  double *products = formula_allocate(call->context->arena, (size_t)n * sizeof(double));
+  if (!products) {
+    return value_error(FORMULA_ERROR_MEMORY);
+  }
+  for (int32_t i = 0; i < n; i++) {
+    products[i] = x.items[i] * y.items[i];
+  }
+  double xy = sum_of(products, n);
+  if (kind == POPULATION || kind == SAMPLE) {
+    return value_number(xy / (n - (kind == SAMPLE)) * sx * sy);
+  }
+  if (!xx) {
+    return value_error(FORMULA_ERROR_DIVIDE);
+  }
+  if (kind == CORRELATION || kind == SQUARED) {
+    if (!yy) {
+      return value_error(FORMULA_ERROR_DIVIDE);
+    }
+    double r = xy / sqrt(xx * yy);
+    r = fmax(-1, fmin(1, r));
+    return value_number(kind == SQUARED ? r * r : r);
+  }
+  if (kind == STANDARD_ERROR) {
+    for (int32_t i = 0; i < n; i++) {
+      products[i] = y.items[i] - x.items[i] * (xy / xx);
+    }
+    return value_number(sy * sqrt(squares_around(products, n, 0) / (n - 2)));
+  }
+  double slope = xy / xx * sy / sx;
+  if (kind == SLOPE) {
+    return value_number(slope);
+  }
+  return value_number(my + ((base ? number_at(call, 0) : 0) - mx) * slope);
+}
+
+/* OpenFormula FREQUENCY. Count sorted data through each inclusive bound.
+ * Repeated bounds have no new observations. */
+static Value run_frequency(Call *call) {
+  Numbers data = numbers_from(call, 0, 1, false),
+          bins = numbers_from(call, 1, 2, false);
+  if (data.error || bins.error) {
+    return value_error(data.error ? data.error : bins.error);
+  }
+  Matrix *result = formula_matrix(call->context->arena, bins.count + 1, 1);
+  if (!result) {
+    return value_error(FORMULA_ERROR_MEMORY);
+  }
+  sort_numbers(data.items, data.count);
+  sort_numbers(bins.items, bins.count);
+  int32_t at = 0;
+  for (int32_t i = 0; i < bins.count; i++) {
+    int32_t start = at;
+    while (at < data.count && data.items[at] <= bins.items[i]) {
+      at++;
+    }
+    result->values[i] = value_number(at - start);
+  }
+  result->values[bins.count] = value_number(data.count - at);
+  return value_matrix(result);
+}
+
+static Value run_correlation(Call *call) {
+  return paired(call, CORRELATION);
+}
+
+static Value run_squared(Call *call) {
+  return paired(call, SQUARED);
+}
+
+static Value run_population(Call *call) {
+  return paired(call, POPULATION);
+}
+
+static Value run_sample(Call *call) {
+  return paired(call, SAMPLE);
+}
+
+static Value run_slope(Call *call) {
+  return paired(call, SLOPE);
+}
+
+static Value run_intercept(Call *call) {
+  return paired(call, INTERCEPT);
+}
+
+static Value run_prediction(Call *call) {
+  return paired(call, PREDICTION);
+}
+
+static Value run_standard_error(Call *call) {
+  return paired(call, STANDARD_ERROR);
+}
+
 const FormulaFunction formula_statistics_functions[] = {
+    {"CORREL", "rr", run_correlation, NULL, false},
+    {"PEARSON", "rr", run_correlation, NULL, false},
+    {"RSQ", "rr", run_squared, NULL, false},
+    {"COVAR", "rr", run_population, NULL, false},
+    {"COVARIANCE.P", "rr", run_population, NULL, false},
+    {"COVARIANCE.S", "rr", run_sample, NULL, false},
+    {"SLOPE", "rr", run_slope, NULL, false},
+    {"INTERCEPT", "rr", run_intercept, NULL, false},
+    {"FORECAST", "nrr", run_prediction, NULL, false},
+    {"FORECAST.LINEAR", "nrr", run_prediction, NULL, false},
+    {"STEYX", "rr", run_standard_error, NULL, false},
+    {"FREQUENCY", "rr", run_frequency, NULL, false},
     {"AGGREGATE", "nnl*l", run_aggregate, NULL, false},
     {"AVEDEV", "*r", run_avedev, NULL, false},
     {"AVERAGE", "*r", run_average, NULL, false},

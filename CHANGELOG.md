@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Calculate correlation, covariance, linear forecasts, regression errors and frequency tables.
 - Calculate loan payments, interest, rates, asset depreciation and cash-flow returns.
 - Calculate NORM.DIST and T.TEST, including their legacy names and all three sample types.
 - Test, extract and replace text with REGEXTEST, REGEXEXTRACT and REGEXREPLACE.
