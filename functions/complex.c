@@ -391,6 +391,12 @@ static Value run_igamma(Call *call) {
       (creal(z) >= 0 || (creal(a) > 0 && trunc(creal(a)) == creal(a)))) {
     result = creal(result);
   }
+  if (call->function->name[1] == 'G') {
+    if (!isfinite(creal(result)) || !isfinite(cimag(result))) {
+      return bad_number();
+    }
+    return value_number(logical_or(call, 4, true) ? creal(result) : cimag(result));
+  }
   return write_complex(call, result, suffix);
 }
 
@@ -468,6 +474,7 @@ const FormulaFunction formula_complex_functions[] = {
     {"IMEXP", "v", run_exp, NULL, false},
     {"IMFACT", "v", run_fact, NULL, false},
     {"IMGAMMA", "v", run_gamma, NULL, false},
+    {"IGAMMA", "nn|bbb", run_igamma, NULL, false},
     {"IMIGAMMA", "vv|bb", run_igamma, NULL, false},
     {"IMAGINARY", "v", component, NULL, false},
     {"IMINV", "v", run_inv, NULL, false},

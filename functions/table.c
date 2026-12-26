@@ -13,7 +13,7 @@ static const FormulaFunction *const tables[] = {
     formula_complex_functions,      formula_bonds_functions,
     formula_arithmetic_functions,   formula_bessel_functions,
     formula_options_functions,      formula_random_functions,
-    formula_known_functions};
+    formula_special_functions,      formula_known_functions};
 
 enum { TABLES = sizeof tables / sizeof *tables };
 

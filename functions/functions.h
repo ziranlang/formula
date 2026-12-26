@@ -18,6 +18,7 @@ extern const FormulaFunction formula_arithmetic_functions[];
 extern const FormulaFunction formula_bessel_functions[];
 extern const FormulaFunction formula_options_functions[];
 extern const FormulaFunction formula_random_functions[];
+extern const FormulaFunction formula_special_functions[];
 extern const FormulaFunction formula_loans_functions[];
 extern const FormulaFunction formula_math_functions[];
 extern const FormulaFunction formula_logic_functions[];

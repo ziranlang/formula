@@ -293,6 +293,7 @@ static void zx_module_init(void) {
   zxv_load("./functions/bessel.c");
   zxv_load("./functions/options.c");
   zxv_load("./functions/random.c");
+  zxv_load("./functions/special.c");
   zxv_load("./functions/table.c");
   zxv_load("./functions/text.c");
   zxv_export("calculate", zxv_callback(calculate));
