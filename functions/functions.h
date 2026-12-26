@@ -22,6 +22,7 @@ extern const FormulaFunction formula_special_functions[];
 extern const FormulaFunction formula_traffic_functions[];
 extern const FormulaFunction formula_algebra_functions[];
 extern const FormulaFunction formula_densities_functions[];
+extern const FormulaFunction formula_normality_functions[];
 extern const FormulaFunction formula_loans_functions[];
 extern const FormulaFunction formula_math_functions[];
 extern const FormulaFunction formula_logic_functions[];
