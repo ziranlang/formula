@@ -10,7 +10,7 @@ static const FormulaFunction *const tables[] = {
     formula_depreciation_functions, formula_cashflow_functions,
     formula_conversions_functions,  formula_distributions_functions,
     formula_matrices_functions,     formula_database_functions,
-    formula_known_functions};
+    formula_complex_functions,      formula_known_functions};
 
 enum { TABLES = sizeof tables / sizeof *tables };
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Calculate complex arithmetic and trigonometric functions with i or j.
 - Filter records by criteria for database counts, lookups and summaries.
 - Calculate matrix products, inverses, determinants and fitted linear and exponential models.
 - Calculate normal, t, chi-square, F, binomial and Poisson probabilities and statistical tests.
