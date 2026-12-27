@@ -129,7 +129,10 @@ static Value run_match(Call *call) {
 
 static Value run_lookup(Call *call) {
   View view, results;
-  Value wanted = sought(call->args[0]);
+  /* An omitted lookup key selects a blank, distinct from numeric zero. */
+  Value wanted = call->context->tree->nodes[call->nodes[0]].kind == NODE_MISSING
+                     ? value_empty()
+                     : sought(call->args[0]);
   int error = view_of(call->context, call->args[1], &view);
   if (error) {
     return value_error(error);
@@ -181,6 +184,52 @@ static int32_t search_line(const Line *line, const Value *wanted, int mode,
   return best;
 }
 
+/* Microsoft Support, XLOOKUP and XMATCH. Search modes +/-2 bisect a
+ * sorted vector. Keep the nearest candidate on the requested side as
+ * the interval shrinks. A wildcard pattern has no sorted position. */
+static int xsearch(Call *call, const Line *line, const Value *wanted, int option,
+                   int32_t *found) {
+  double mode = number_or(call, option, 0);
+  double search = number_or(call, option + 1, 1);
+  if ((mode != -1 && mode != 0 && mode != 1 && mode != 2) ||
+      (search != -2 && search != -1 && search != 1 && search != 2)) {
+    return FORMULA_ERROR_VALUE;
+  }
+  if (search == 1 || search == -1 || mode == 2 || wanted->kind == FORMULA_EMPTY) {
+    *found = search_line(line, wanted, (int)mode, search < 0);
+    return 0;
+  }
+  *found = -1;
+  int32_t low = 0, high = line->count;
+  while (low < high) {
+    int32_t mid = low + (high - low) / 2;
+    Value value = line_at(line, mid);
+    if (is_error(value)) {
+      return value.error;
+    }
+    /* Empty cells sort after populated cells in either direction. */
+    if (value.kind == FORMULA_EMPTY) {
+      high = mid;
+      continue;
+    }
+    int order = formula_compare(&value, wanted);
+    if (order == 0) {
+      *found = mid;
+      break;
+    }
+    if (value.kind == wanted->kind &&
+        ((mode == -1 && order < 0) || (mode == 1 && order > 0))) {
+      *found = mid;
+    }
+    if ((order < 0) == (search > 0)) {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+  return 0;
+}
+
 static Value run_xmatch(Call *call) {
   View view;
   Value wanted = sought(call->args[0]);
@@ -189,14 +238,20 @@ static Value run_xmatch(Call *call) {
     return value_error(error ? error : FORMULA_ERROR_VALUE);
   }
   Line line = line_of(&view, view.columns > 1, 0);
-  int32_t found =
-      search_line(&line, &wanted, choice_or(call, 2, 0), number_or(call, 3, 1) < 0);
+  int32_t found;
+  error = xsearch(call, &line, &wanted, 2, &found);
+  if (error) {
+    return value_error(error);
+  }
   return found < 0 ? value_error(FORMULA_ERROR_MISSING) : value_number(found + 1.0);
 }
 
 static Value run_xlookup(Call *call) {
   View view, results;
-  Value wanted = sought(call->args[0]);
+  /* An omitted lookup key selects a blank, distinct from numeric zero. */
+  Value wanted = call->context->tree->nodes[call->nodes[0]].kind == NODE_MISSING
+                     ? value_empty()
+                     : sought(call->args[0]);
   int error = view_of(call->context, call->args[1], &view);
   error = error ? error : view_of(call->context, call->args[2], &results);
   if (error || (view.rows > 1 && view.columns > 1)) {
@@ -207,10 +262,14 @@ static Value run_xlookup(Call *call) {
     return bad_value();
   }
   Line line = line_of(&view, across, 0);
-  int32_t found =
-      search_line(&line, &wanted, choice_or(call, 4, 0), number_or(call, 5, 1) < 0);
+  int32_t found;
+  error = xsearch(call, &line, &wanted, 4, &found);
+  if (error) {
+    return value_error(error);
+  }
   if (found < 0) {
-    return given(call, 3) ? call->args[3] : value_error(FORMULA_ERROR_MISSING);
+    return given(call, 3) ? formula_evaluate(call->context, call->nodes[3])
+                          : value_error(FORMULA_ERROR_MISSING);
   }
   return across ? view_slice(&results, 0, found, results.rows, 1)
                 : view_slice(&results, found, 0, 1, results.columns);
@@ -740,6 +799,6 @@ const FormulaFunction formula_lookup_functions[] = {
     {"TRANSPOSE", "m", run_transpose, NULL, false},
     {"UNIQUE", "m|bb", run_unique, NULL, false},
     {"VLOOKUP", "vmn|bb", run_vlookup, NULL, false},
-    {"XLOOKUP", "vmm|vnn", run_xlookup, NULL, false},
+    {"XLOOKUP", "vmm|lnn", run_xlookup, NULL, false},
     {"XMATCH", "vm|nn", run_xmatch, NULL, false},
     {NULL, NULL, NULL, NULL, false}};

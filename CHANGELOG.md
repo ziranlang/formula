@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Honor binary searches and reject invalid modes in XLOOKUP and XMATCH. XLOOKUP can find blanks and evaluates its fallback only on a miss.
 - Read the latest ATL_LAST value only from an explicitly supplied host feed.
 - Keep sums, averages and text joins meaningful when rows or columns are deleted.
 - Resolve GETPIVOTDATA through workbook pivot metadata and reject ordinary ranges.
