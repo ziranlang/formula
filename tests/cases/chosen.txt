@@ -37,12 +37,34 @@ H5	5.0
 H6	9.0
 H7	2.0
 H8	6.0
+J1	=1/0
 # #N/A
 =NUMBERVALUE("1.234,5",",",".")	1234.5
 # #VALUE!
 =NUMBERVALUE("5%%",".")	0.0005
 # #VALUE!
 =NUMBERVALUE("",".")	0
+# Microsoft Support, TEXTBEFORE, TEXTAFTER and TEXTSPLIT. Count characters,
+# distinguish a missing delimiter from an invalid instance, and localize errors.
+=TEXTBEFORE("","-")	""
+=TEXTAFTER("","-")	""
+=TEXTBEFORE(D!A6,"-")	""
+=TEXTBEFORE("é","-",2)	#VALUE!
+=TEXTAFTER("abc","-",4,,,"absent")	#VALUE!
+=TEXTAFTER("abc","-",3,,,"absent")	"absent"
+=TEXTAFTER("abc","-",0)	#VALUE!
+=TEXTBEFORE("a-b","-",1,0,0,NA())	"a"
+=TEXTAFTER("a-b","-",1,0,0,1/0)	"b"
+=TEXTAFTER("abc","-",1,0,0,1/0)	#DIV/0!
+=TEXTBEFORE("a-b",D!B1:B3,1,0,0,"none")	"none"
+=TEXTAFTER("aBananaX",D!B1:B3)	"X"
+=TEXTAFTER("ab",D!J1)	#DIV/0!
+=TEXTSPLIT("ab",D!J1:J2)	#DIV/0!
+=TEXTBEFORE("a1b",1)	"a"
+=TEXTAFTER("a-b","-","bad")	#VALUE!
+=INDEX(TEXTSPLIT("a,b;c",",",";",FALSE,0,NA()),1,2)	"b"
+=INDEX(TEXTSPLIT("a,b;c",",",";",FALSE,0,1/0),2,2)	#DIV/0!
+=INDEX(TEXTSPLIT("a,b;c",",",";",FALSE,0,"pad"),2,2)	"pad"
 # #NAME?
 =TEXTBEFORE("a-b-c","-",2)	"a-b"
 # #NAME?

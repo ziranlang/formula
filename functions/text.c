@@ -747,8 +747,8 @@ static Value run_textjoin(Call *call) {
 
 /* One or more texts that separate others. */
 typedef struct {
-  Context *context;
-  const Matrix *marks;
+  const Value *marks;
+  size_t count;
   bool fold;
 } Separators;
 
@@ -774,12 +774,11 @@ static bool same_at(const Value *text, size_t at, const Value *mark, bool fold,
 /* The separator at AT. Of several that fit the longest counts. */
 static bool separator_at(const Separators *separators, const Value *text, size_t at,
                          size_t *end) {
-  int32_t count = separators->marks->rows * separators->marks->columns;
   bool found = false;
-  for (int32_t i = 0; i < count; i++) {
-    Value mark = formula_to_text(separators->context, separators->marks->values[i]);
+  for (size_t i = 0; i < separators->count; i++) {
+    Value mark = separators->marks[i];
     size_t stop;
-    if (!is_error(mark) && mark.length &&
+    if (mark.length &&
         same_at(text, at, &mark, separators->fold, &stop) && (!found || stop > *end)) {
       *end = stop;
       found = true;
@@ -793,12 +792,25 @@ static int read_separators(Call *call, int index, bool fold, Separators *separat
   if (is_error(marks)) {
     return marks.error;
   }
-  *separators = (Separators){call->context, marks.as.matrix, fold};
+  /* Convert each delimiter once, including errors in referenced cells. */
+  const Matrix *matrix = marks.as.matrix;
+  size_t count = (size_t)matrix->rows * matrix->columns;
+  Value *values = formula_allocate(call->context->arena, count * sizeof *values);
+  if (!values) {
+    return FORMULA_ERROR_MEMORY;
+  }
+  for (size_t i = 0; i < count; i++) {
+    values[i] = formula_to_text(call->context, matrix->values[i]);
+    if (is_error(values[i])) {
+      return values[i].error;
+    }
+  }
+  *separators = (Separators){values, count, fold};
   return FORMULA_ERROR_NONE;
 }
 
-/* TEXTBEFORE and TEXTAFTER: text up to or from the separator of a number, counted
- * from the end when negative. */
+/* Microsoft Support, TEXTBEFORE and TEXTAFTER. Negative instances count
+ * from the end. An out-of-bounds instance is distinct from a missing match. */
 static Value beside(Call *call, bool after) {
   const Value *text = &call->args[0];
   double wanted = truncate(number_or(call, 2, 1));
@@ -811,9 +823,13 @@ static Value beside(Call *call, bool after) {
   if (wanted == 0) {
     return bad_value();
   }
-  bool empty = separators.marks->rows * separators.marks->columns == 1 &&
-               formula_to_text(call->context, separators.marks->values[0]).length == 0;
-  if (empty) {
+  if (!text->length) {
+    return *text;
+  }
+  if (fabs(wanted) > count_codes(text->as.text, text->length)) {
+    return bad_value();
+  }
+  if (separators.count == 1 && !separators.marks[0].length) {
     bool all = (wanted > 0) == after;
     return all ? *text : value_text("", 0);
   }
@@ -862,7 +878,7 @@ static Value run_textsplit(Call *call) {
   const Value *text = &call->args[0];
   FormulaArena *arena = call->context->arena;
   bool fold = number_or(call, 4, 0) != 0, skip_empty = logical_or(call, 3, false);
-  Separators columns = {call->context, NULL, fold}, rows = columns;
+  Separators columns = {NULL, 0, fold}, rows = columns;
   int error = given(call, 1) ? read_separators(call, 1, fold, &columns) : 0;
   if (!error && given(call, 2)) {
     error = read_separators(call, 2, fold, &rows);
@@ -1266,10 +1282,10 @@ const FormulaFunction formula_text_functions[] = {
     {"SEARCHB", "ss|n", run_searchb, NULL, false},
     {"SUBSTITUTE", "sss|n", run_substitute, NULL, false},
     {"TEXT", "vs", run_text, NULL, false},
-    {"TEXTAFTER", "sr|nnnv", run_textafter, NULL, false},
-    {"TEXTBEFORE", "sr|nnnv", run_textbefore, NULL, false},
+    {"TEXTAFTER", "sr|nnne", run_textafter, NULL, false},
+    {"TEXTBEFORE", "sr|nnne", run_textbefore, NULL, false},
     {"TEXTJOIN", "rb*r", run_textjoin, NULL, false},
-    {"TEXTSPLIT", "s|rrbnv", run_textsplit, NULL, false},
+    {"TEXTSPLIT", "s|rrbne", run_textsplit, NULL, false},
     {"TRIM", "s", run_trim, NULL, false},
     {"UNICHAR", "n", run_unichar, NULL, false},
     {"UNICODE", "s", run_unicode, NULL, false},

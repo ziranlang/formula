@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Handle empty text and instance limits in TEXTBEFORE and TEXTAFTER. Keep TEXTSPLIT padding errors in padded cells.
 - Honor binary searches and reject invalid modes in XLOOKUP and XMATCH. XLOOKUP can find blanks and evaluates its fallback only on a miss.
 - Read the latest ATL_LAST value only from an explicitly supplied host feed.
 - Keep sums, averages and text joins meaningful when rows or columns are deleted.
