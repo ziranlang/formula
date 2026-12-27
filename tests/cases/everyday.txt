@@ -6311,3 +6311,41 @@ H4	2.0
 =TEXT(0,"yyyy-mm-dd")	"1899-12-31"
 =TEXT(0.5,"yyyy-mm-dd hh:mm")	"1899-12-31 12:00"
 =TEXT(3000000,"yyyy-mm-dd")	#VALUE!
+
+# Gnumeric 1.12.57, ssconvert --recalc on synthetic XLSX cells.
+# A tilde escapes only *, ? or another tilde.
+sheet Marks
+A1	a
+A2	~a
+A3	*
+A4	~q
+B1	1
+B2	2
+B3	3
+B4	4
+C1	~a
+C2	77
+=SEARCH("~a","a")	#VALUE!
+=SEARCH("~a","~a")	1
+=SEARCH("x~y","xy")	#VALUE!
+=SEARCH("a~b","a~b")	1
+=SEARCH("~1","abc1")	#VALUE!
+=SEARCH("~é","É")	#VALUE!
+=SEARCH("~é","~É")	1
+=SEARCH("*~a","xa")	#VALUE!
+=SEARCH("*~a","x~a")	1
+=SEARCH("~~","a~b")	2
+=SEARCH("~","a~b")	2
+=SEARCH("~~*","~ab")	1
+=SEARCH("~~~?","~?")	1
+=SEARCH("a~*b","a*b")	1
+=SEARCHB("~x","é~x")	3
+=COUNTIF(Marks!A1,"~a")	0
+=COUNTIF(Marks!A2,"~a")	1
+=COUNTIF(Marks!A1:A4,"~*")	1
+=COUNTIF(Marks!A1:A4,"~~*")	2
+=SUMIF(Marks!A1:A4,"~a",Marks!B1:B4)	2
+=AVERAGEIF(Marks!A1:A4,"~a",Marks!B1:B4)	2
+=VLOOKUP("~a",Marks!A1:B4,2,FALSE)	2
+=HLOOKUP("~a",Marks!A1:D2,2,FALSE)	77
+=MATCH("~a",Marks!A1:A4,0)	2

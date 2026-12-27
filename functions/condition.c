@@ -22,7 +22,10 @@ static bool match_here(const char *text, size_t length, const char *pattern,
       size_t next = at, next_in = in;
       unsigned code = next_code(text, length, &next);
       bool any = pattern[in] == '?';
-      if (pattern[in] == '~' && in + 1 < pattern_length) {
+      /* Microsoft Support, Using wildcard characters in searches.
+       * Before ordinary characters the tilde itself must match. */
+      if (pattern[in] == '~' && in + 1 < pattern_length &&
+          (pattern[in + 1] == '*' || pattern[in + 1] == '?' || pattern[in + 1] == '~')) {
         next_in++;
       }
       unsigned wanted = next_code(pattern, pattern_length, &next_in);
