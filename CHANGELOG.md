@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Build spreadsheet formulas with FTLC by naming the structures returned across source files.
 - Preserve literal tildes in searches, lookups and criteria unless they escape *, ? or ~.
 - Handle empty text and instance limits in TEXTBEFORE and TEXTAFTER. Keep TEXTSPLIT padding errors in padded cells.
 - Honor binary searches and reject invalid modes in XLOOKUP and XMATCH. XLOOKUP can find blanks and evaluates its fallback only on a miss.

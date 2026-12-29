@@ -84,7 +84,7 @@ typedef bool (*Visit)(void *state, const Value *value, bool direct);
 void each_value(Call *call, int first, int end, Visit visit, void *state);
 
 /* Numbers in the arena, or the error that ended collecting them. */
-typedef struct {
+typedef struct FormulaNumbers {
   double *items;
   int32_t count, room;
   int error;
@@ -133,7 +133,7 @@ Value view_slice(const View *view, int32_t row, int32_t column, int32_t rows,
 /* ------------------------------------------------------------------ conditions */
 
 /* What COUNTIF and its relatives look for, OpenFormula 4.11.8. */
-typedef struct {
+typedef struct FormulaCondition {
   /* '=', 'n', '<', 'l', '>' or 'g'. */
   int mark;
   Value value;
