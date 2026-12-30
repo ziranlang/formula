@@ -7,7 +7,7 @@
   "dependencies": {
     "ziran/math": "9ab36370161d511d4400cc8d3ff391f614d20730",
     "ziran/text": "e5c77a173a5a6c02bd9ef217f4b972cad3242f13",
-    "ziran/time": "4c129433731629bef66c107f438b2af9e8f0f97d"
+    "ziran/time": "c97dfb8af1be9c3ed0e207680228e358a8348f53"
   },
   "entries": {
     "calculate": {
