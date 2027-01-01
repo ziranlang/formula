@@ -5,9 +5,9 @@
   "license": "BSD-3-Clause",
   "description": "Read, calculate and rewrite spreadsheet formulas.",
   "dependencies": {
-    "ziran/math": "e7c9e1fde42fc3cd418b126f9e9fc6d6a82d78b4",
-    "ziran/text": "b4b18e681b5e3b39352627aade4daae32b15e997",
-    "ziran/time": "877bc07a7693659942214881b757e405d991dcf8"
+    "ziran/math": "41d9a46962f92748d1385b1838558b3c75dce005",
+    "ziran/text": "23a98000760f2c4b9027ba8a07adbe65f720ca92",
+    "ziran/time": "770fbeec92c313d500456f6180bdb4c8299e3098"
   },
   "entries": {
     "calculate": {
